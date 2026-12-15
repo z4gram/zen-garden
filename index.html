@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zen Garden</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- line icons, drawn once and reused -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-rake" viewBox="0 0 24 24"><path d="M12 2.5v11M4.5 13.5h15M5.5 13.5v6M9 13.5v6M12 13.5v6M15 13.5v6M18.5 13.5v6" /></symbol>
+        <symbol id="i-ripple" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" /><circle cx="12" cy="12" r="5.8" /><circle cx="12" cy="12" r="9.4" /></symbol>
+        <symbol id="i-level" viewBox="0 0 24 24"><path d="M12 4v10M9 4h6" /><rect x="3" y="14" width="18" height="3.5" rx="1" /></symbol>
+        <symbol id="i-pile" viewBox="0 0 24 24"><path d="M5.5 9h13l-1.6 11H7.1z" /><path d="M7 9a5 5 0 0 1 10 0" /><path d="M9.5 13.5h5" /></symbol>
+        <symbol id="i-dig" viewBox="0 0 24 24"><path d="M12 2.5v10M9.5 2.5h5" /><path d="M8 12.5h8v3.2a4 4 0 0 1-8 0z" /></symbol>
+        <symbol id="i-stone" viewBox="0 0 24 24"><path d="M2.5 19c.8-4.5 3.6-7 7-7s5.6 2.6 6.4 7z" /><path d="M14.6 19c.5-2.6 1.9-4.1 3.6-4.1s2.9 1.5 3.3 4.1z" /><path d="M2 19.2h20" /></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.6A7.8 7.8 0 1 1 9.4 4.5a6.3 6.3 0 0 0 10.1 10.1z" /></symbol>
+        <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.2h3.6L12.5 5v14l-4.9-4.2H4z" /><path d="M15.8 9a4.4 4.4 0 0 1 0 6M18.4 6.6a8 8 0 0 1 0 10.8" /></symbol>
+        <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.2h3.6L12.5 5v14l-4.9-4.2H4z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></symbol>
+        <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2.5" /><circle cx="12" cy="13.5" r="3.6" /><path d="M8.6 7l1.5-2.6h3.8L15.4 7" /></symbol>
+        <symbol id="i-garden" viewBox="0 0 24 24"><path d="M12 21v-8.5" /><path d="M12 12.5c0-4.6 3-7.6 8-7.6 0 5-3 8-8 7.6z" /><path d="M12 15c0-3.3-2.2-5.4-6.5-5.4 0 4.1 2.4 6 6.5 5.4z" /></symbol>
+        <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.3" /><path d="M9.4 9.4a2.7 2.7 0 1 1 3.8 2.5c-.8.4-1.2 1-1.2 1.9v.5" /><circle cx="12" cy="17.2" r=".4" /></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+        <symbol id="i-lines" viewBox="0 0 24 24"><path d="M3 7.5h18M3 12h18M3 16.5h18" /></symbol>
+      </defs>
+    </svg>
+
+    <!-- top left: name -->
+    <div id="brand" class="ui">
+      <span class="seal">静</span>
+      <span class="name">Zen Garden</span>
+    </div>
+
+    <!-- top right: time of day and garden options -->
+    <div id="corner" class="ui">
+      <button id="clock" class="pill" data-tip="Time of day">
+        <svg class="icon" id="clock-icon"><use href="#i-sun" /></svg>
+        <span id="clock-name">Golden hour</span>
+        <span id="clock-time">17:36</span>
+      </button>
+      <button id="sound" class="round" data-tip="Sound"><svg class="icon"><use href="#i-sound" /></svg></button>
+      <button id="photo" class="round" data-tip="Save a photo"><svg class="icon"><use href="#i-camera" /></svg></button>
+      <button id="garden-btn" class="round" data-tip="Garden"><svg class="icon"><use href="#i-garden" /></svg></button>
+      <button id="help-btn" class="round" data-tip="Controls (H)"><svg class="icon"><use href="#i-help" /></svg></button>
+    </div>
+
+    <div id="time-panel" class="panel ui hidden">
+      <h3>Time of day</h3>
+      <input id="time-slider" type="range" min="0" max="24" step="0.05" value="17.6" />
+      <div class="ticks"><span>Night</span><span>Dawn</span><span>Midday</span><span>Dusk</span><span>Night</span></div>
+      <div class="presets">
+        <button data-hour="6">Dawn</button>
+        <button data-hour="12.5">Midday</button>
+        <button data-hour="17.6">Golden hour</button>
+        <button data-hour="19.9">Dusk</button>
+        <button data-hour="0.5">Night</button>
+      </div>
+      <label class="toggle"><input id="time-flow" type="checkbox" checked /><span class="track"></span>Let time pass <em>(a day lasts 30 minutes)</em></label>
+    </div>
+
+    <div id="garden-panel" class="panel ui hidden">
+      <h3>Garden</h3>
+      <button id="reset" class="row-btn"><svg class="icon"><use href="#i-lines" /></svg><span>Re-rake everything<small>Fresh lines; stones and mounds stay</small></span></button>
+      <button id="new-garden" class="row-btn"><svg class="icon"><use href="#i-garden" /></svg><span>Start a new garden<small>Clears your stones, mounds and patterns</small></span></button>
+    </div>
+
+    <div id="help" class="panel ui hidden">
+      <h3>How to tend the garden</h3>
+      <div class="keys">
+        <div><span class="kk"><span class="k">Left-drag</span></span>Use the tool</div>
+        <div><span class="kk"><span class="k">Right-drag</span></span>Look around</div>
+        <div><span class="kk"><span class="k">Scroll</span></span>Move closer or further</div>
+        <div><span class="kk"><span class="k">Middle-drag</span></span>Slide the view</div>
+        <div><span class="kk"><span class="k">1</span>–<span class="k">6</span></span>Choose a tool</div>
+        <div><span class="kk"><span class="k">[</span><span class="k">]</span></span>Tool size</div>
+        <div><span class="kk"><span class="k">Q</span><span class="k">E</span></span>Turn a held stone</div>
+        <div><span class="kk"><span class="k">X</span></span>Remove a held stone</div>
+        <div><span class="kk"><span class="k">H</span></span>Show or hide this card</div>
+      </div>
+      <p class="note">Your garden saves itself as you go.</p>
+    </div>
+
+    <!-- bottom: the tools -->
+    <div id="dock" class="ui">
+      <div id="context">
+        <span id="tool-hint">Drag across the sand to rake lines</span>
+        <span id="context-extra">
+          <label id="size-wrap"><span>Size</span><input id="size" type="range" min="0.6" max="2.2" step="0.22" value="1.1" /></label>
+          <button id="add-stone"><svg class="icon"><use href="#i-plus" /></svg>Add stone</button>
+        </span>
+      </div>
+      <div id="toolbar">
+        <button data-tool="rake" class="active"><span class="key">1</span><svg class="icon"><use href="#i-rake" /></svg>Rake</button>
+        <button data-tool="ripple"><span class="key">2</span><svg class="icon"><use href="#i-ripple" /></svg>Ripples</button>
+        <button data-tool="level"><span class="key">3</span><svg class="icon"><use href="#i-level" /></svg>Level</button>
+        <button data-tool="pile"><span class="key">4</span><svg class="icon"><use href="#i-pile" /></svg>Pile</button>
+        <button data-tool="dig"><span class="key">5</span><svg class="icon"><use href="#i-dig" /></svg>Dig</button>
+        <button data-tool="stone"><span class="key">6</span><svg class="icon"><use href="#i-stone" /></svg>Stones</button>
+      </div>
+      <div id="coach">Right-drag to look around · scroll to move closer · press H for all controls</div>
+    </div>
+
+    <div id="toast"></div>
+
+    <div id="modal" class="hidden">
+      <div class="box">
+        <p id="modal-text"></p>
+        <div class="row">
+          <button id="modal-no">Cancel</button>
+          <button id="modal-yes" class="primary">Yes</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="intro">
+      <div class="seal big">静</div>
+      <h1>Zen Garden</h1>
+      <p>Rake the sand. Arrange the stones. Breathe.</p>
+      <button id="enter">Enter the garden</button>
+      <p class="small">Best with sound on · your garden saves itself</p>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

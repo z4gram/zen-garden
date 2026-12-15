@@ -1,0 +1,414 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Sand } from './sand.js';
+import { Stones } from './stones.js';
+import { buildEnvironment } from './environment.js';
+import { GardenAudio } from './audio.js';
+import { Dust } from './effects.js';
+import { Tools } from './tools.js';
+import { saveGarden, loadGarden, clearSave } from './save.js';
+import { MAX_STONES } from './config.js';
+import { loadPhotoAssets } from './assets.js';
+import { DayNight, timeName } from './daynight.js';
+
+// ---------- Renderer ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
+document.getElementById('app').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 2000);
+camera.position.set(0, 8.5, 15.5);
+
+// The mouse moves an invisible "rig" camera freely. The real camera follows it,
+// but slides in front of walls and roofs instead of passing through them
+// (see updateCamera), so every angle stays clean - even from inside the house.
+const rig = camera.clone();
+const controls = new OrbitControls(rig, renderer.domElement);
+controls.target.set(0, 0, -0.5);
+controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 1.5;
+controls.maxDistance = 45;
+controls.minPolarAngle = 0.05;
+controls.maxPolarAngle = 1.55;
+
+// ---------- Post-processing: the "camera lens" look ----------
+// The render target uses 4x multisampling so edges stay smooth (no jaggies)
+const composer = new EffectComposer(
+  renderer,
+  new THREE.WebGLRenderTarget(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio(), {
+    type: THREE.HalfFloatType,
+    samples: 4,
+  })
+);
+composer.addPass(new RenderPass(scene, camera));
+
+// Ambient occlusion: soft contact shadows where things meet (stones in sand, under bushes)
+const gtao = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.2, samples: 12, screenSpaceRadius: false });
+gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+gtao.blendIntensity = 0.85;
+// Leaves are flat cards with see-through edges; leave them out of the AO effect
+// (it can't see the see-through parts and would draw dark boxes around them).
+{
+  const hide = gtao._overrideVisibility.bind(gtao);
+  gtao._overrideVisibility = function () {
+    hide();
+    this.scene.traverse((o) => {
+      if (o.userData.noAO && o.visible) {
+        o.visible = false;
+        this._visibilityCache.push(o);
+      }
+    });
+  };
+}
+composer.addPass(gtao);
+
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.14, 0.35, 2.0);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// Colour grading: a little warmth, contrast, vignette and film grain
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uNight: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uTime; uniform float uNight; varying vec2 vUv;
+    void main() {
+      vec3 col = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(l), col, 1.1);                       // saturation
+      col = (col - 0.5) * 1.06 + 0.5;                     // contrast
+      col *= mix(vec3(1.03, 1.0, 0.96), vec3(0.95, 0.99, 1.07), uNight); // warm by day, moonlit blue at night
+      col = mix(col, col * vec3(0.92, 0.95, 1.06), smoothstep(0.35, 0.0, l)); // cool shadows
+      float v = smoothstep(0.95, 0.3, length((vUv - 0.5) * vec2(1.1, 1.0)));
+      col *= mix(0.7, 1.0, v);                            // vignette
+      float g = fract(sin(dot(vUv * 1000.0 + fract(uTime) * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
+      col += (g - 0.5) * 0.02;                            // film grain
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }`,
+});
+composer.addPass(grade);
+
+// ---------- World ----------
+const photo = await loadPhotoAssets(renderer); // null in the classic look
+const env = buildEnvironment(scene, renderer, photo);
+const audio = new GardenAudio();
+const day = new DayNight({ env, renderer, bloom, grade, audio });
+const sand = new Sand(scene, photo);
+const inGarden = (x, z) => Math.abs(x) < 8 && Math.abs(z) < 5;
+const dust = new Dust(
+  scene,
+  (x, z) => (inGarden(x, z) ? sand.heightAt(x, z) : -0.05),
+  (x, z) => inGarden(x, z) && sand.deposit(x, z)
+);
+
+const saved = await loadGarden();
+const hasSave = saved && sand.fromBytes(saved.sand);
+
+const stones = new Stones(scene, sand, audio, dust, photo);
+await stones.init();
+
+function defaultGarden() {
+  const layout = [
+    { seed: 11, size: [1.25, 0.95, 1.0], p: [-3.4, 1, -1.2] },
+    { seed: 27, size: [0.7, 0.6, 0.65], p: [-2.0, 1, 0.1] },
+    { seed: 35, size: [0.45, 0.35, 0.5], p: [-4.4, 1, 0.3] },
+    { seed: 48, size: [0.95, 0.55, 0.8], p: [3.8, 1, 1.4] },
+    { seed: 52, size: [0.5, 0.45, 0.45], p: [4.9, 1, 0.5] },
+  ];
+  // Photo look: the same layout, made of real scanned rocks of matching size
+  const scans = ['boulder_01/boulder_01', 'rock_moss_set_02/rock_moss_set_02_rock10', 'rock_moss_set_01/rock_moss_set_01_rock03', 'namaqualand_boulder_02/boulder_02', 'rock_moss_set_01/rock_moss_set_01_rock05'];
+  layout.forEach((s, i) => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, i * 1.7, 0));
+    const rock = photo && photo.rockByKey.get(scans[i]);
+    if (rock) {
+      const b = rock.geometry.boundingBox;
+      const biggest = Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2;
+      stones.add({ scan: scans[i], scale: Math.max(s.size[0], s.size[2]) / biggest, p: s.p, q: [q.x, q.y, q.z, q.w] });
+    } else {
+      stones.add({ ...s, q: [q.x, q.y, q.z, q.w] });
+    }
+  });
+  stones.settle();
+  rerakeAll();
+}
+
+/** Straight lines everywhere and rings around the stones (keeps mounds). */
+function rerakeAll() {
+  sand.blockers = stones.footprints();
+  sand.fillLines();
+  sand.ringAll(sand.blockers);
+}
+
+if (hasSave) {
+  saved.stones.forEach((s) => stones.add(s));
+  stones.settle(30);
+} else {
+  sand.clearAll();
+  defaultGarden();
+}
+stones.changed = sand.changed = false;
+
+const tools = new Tools({ camera, dom: renderer.domElement, scene, sand, stones, audio, dust });
+
+// ---------- UI ----------
+const $ = (id) => document.getElementById(id);
+
+// In-game "are you sure?" box (browser pop-ups can be blocked)
+function ask(message, yesLabel = 'Yes') {
+  return new Promise((resolve) => {
+    $('modal-text').textContent = message;
+    $('modal-yes').textContent = yesLabel;
+    $('modal').classList.remove('hidden');
+    const done = (answer) => {
+      $('modal').classList.add('hidden');
+      $('modal-yes').onclick = $('modal-no').onclick = null;
+      resolve(answer);
+    };
+    $('modal-yes').onclick = () => done(true);
+    $('modal-no').onclick = () => done(false);
+  });
+}
+
+const toolButtons = [...document.querySelectorAll('[data-tool]')];
+// one line above the tools tells you what the chosen tool does
+const TOOL_HINTS = {
+  rake: 'Drag across the sand to rake lines',
+  ripple: 'Drag to draw rippling rings',
+  level: 'Drag to smooth the sand flat',
+  pile: 'Hold to pour sand into a mound',
+  dig: 'Hold to dig the sand away',
+  stone: 'Drag a stone to lift it · Q / E turn · X remove',
+};
+function selectTool(name) {
+  tools.setTool(name);
+  toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === name));
+  $('size-wrap').style.display = name === 'stone' ? 'none' : '';
+  $('add-stone').style.display = name === 'stone' ? '' : 'none';
+  $('tool-hint').textContent = TOOL_HINTS[name];
+}
+selectTool('rake');
+
+// panels in the top-right corner: one open at a time, closed by clicking anywhere else
+const panels = { 'clock': 'time-panel', 'garden-btn': 'garden-panel', 'help-btn': 'help' };
+function togglePanel(btnId, force) {
+  for (const [b, p] of Object.entries(panels)) {
+    const open = b === btnId ? (force ?? $(p).classList.contains('hidden')) : false;
+    $(p).classList.toggle('hidden', !open);
+    $(b).classList.toggle('open', open);
+  }
+}
+for (const b of Object.keys(panels)) $(b).addEventListener('click', () => togglePanel(b));
+// clicking the garden while a panel is open just closes the panel (it doesn't rake a line too)
+renderer.domElement.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (!Object.values(panels).some((p) => !$(p).classList.contains('hidden'))) return;
+    togglePanel(null);
+    e.stopImmediatePropagation();
+  },
+  { capture: true }
+);
+
+// the time of day
+const fmt = (h) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+let shownMinute = -1;
+day.onChange((d) => {
+  const minute = Math.floor(d.hour * 60);
+  if (minute === shownMinute) return;
+  shownMinute = minute;
+  $('clock-time').textContent = fmt(d.hour);
+  $('clock-name').textContent = timeName(d.hour);
+  $('clock-icon').firstElementChild.setAttribute('href', d.state.light > 0.35 ? '#i-sun' : '#i-moon');
+  if (document.activeElement !== $('time-slider')) $('time-slider').value = d.hour;
+  document.querySelectorAll('.presets button').forEach((b) => b.classList.toggle('on', Math.abs(+b.dataset.hour - d.hour) < 0.05));
+});
+$('time-slider').addEventListener('input', (e) => day.set(parseFloat(e.target.value)));
+$('time-slider').addEventListener('change', () => day.save());
+document.querySelectorAll('.presets button').forEach((b) =>
+  b.addEventListener('click', () => {
+    day.set(parseFloat(b.dataset.hour));
+    day.save();
+  })
+);
+$('time-flow').checked = day.flowing;
+$('time-flow').addEventListener('change', (e) => day.setFlowing(e.target.checked));
+toolButtons.forEach((b) => b.addEventListener('click', () => selectTool(b.dataset.tool)));
+window.addEventListener('keydown', (e) => {
+  if (!$('modal').classList.contains('hidden')) return;
+  const map = { Digit1: 'rake', Digit2: 'ripple', Digit3: 'level', Digit4: 'pile', Digit5: 'dig', Digit6: 'stone' };
+  if (map[e.code]) selectTool(map[e.code]);
+  if (e.code === 'KeyH') togglePanel('help-btn');
+  if (e.code === 'Escape') togglePanel(null);
+  if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+    const el = $('size');
+    el.value = Math.min(2.2, Math.max(0.6, parseFloat(el.value) + (e.code === 'BracketRight' ? 0.22 : -0.22)));
+    tools.setSize(parseFloat(el.value));
+  }
+});
+
+$('size').addEventListener('input', (e) => tools.setSize(parseFloat(e.target.value)));
+
+$('add-stone').addEventListener('click', () => {
+  if (!stones.addRandom()) toast(`The garden holds up to ${MAX_STONES} stones`);
+});
+
+$('reset').addEventListener('click', async () => {
+  togglePanel(null);
+  if (await ask('Rake the whole garden fresh? Your patterns will be replaced (mounds and stones stay).', 'Rake it')) {
+    rerakeAll();
+    audio.setRake(0.8);
+    setTimeout(() => audio.setRake(0), 600);
+    toast('Freshly raked');
+  }
+});
+
+$('new-garden').addEventListener('click', async () => {
+  togglePanel(null);
+  if (await ask('Start a brand new garden? This removes your stones, mounds and patterns.', 'Start over')) {
+    clearSave();
+    stones.clear();
+    sand.clearAll();
+    defaultGarden();
+    toast('A fresh new garden');
+  }
+});
+
+if (!photo) console.warn('Photo assets missing: run "npm run fetch-assets" for the full look.');
+
+$('sound').addEventListener('click', () => {
+  audio.setEnabled(!audio.enabled);
+  $('sound').querySelector('use').setAttribute('href', audio.enabled ? '#i-sound' : '#i-mute');
+  $('sound').dataset.tip = audio.enabled ? 'Sound' : 'Sound off';
+});
+
+$('photo').addEventListener('click', () => {
+  const ui = tools.visuals;
+  const vis = ui.map((o) => o.visible);
+  ui.forEach((o) => (o.visible = false));
+  composer.render();
+  const a = document.createElement('a');
+  a.download = `zen-garden-${Date.now()}.png`;
+  a.href = renderer.domElement.toDataURL('image/png');
+  a.click();
+  ui.forEach((o, i) => (o.visible = vis[i]));
+  toast('Photo saved');
+});
+
+document.body.classList.add('intro-open');
+$('enter').addEventListener('click', () => {
+  audio.start();
+  $('intro').classList.add('hidden');
+  document.body.classList.remove('intro-open');
+  // a gentle reminder of the camera controls, which then fades away
+  setTimeout(() => $('coach').classList.add('gone'), 12000);
+});
+
+let toastTimer;
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+}
+
+// ---------- Autosave ----------
+let saveTimer = 0;
+async function save(quiet = false) {
+  if (!sand.changed && !stones.changed) return;
+  if (stones.held || tools.down) return;
+  sand.changed = stones.changed = false;
+  if (await saveGarden(sand, stones)) {
+    if (!quiet) toast('Garden saved');
+  } else {
+    sand.changed = true; // try again later
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) save(true);
+});
+
+/**
+ * Camera that never clips through anything: we look from the point you orbit
+ * around towards where the rig camera wants to be. If the house or garden wall
+ * is in the way, the camera stops just in front of it (and eases back out once
+ * the way is clear). Through the open screens it can drift into the tatami room
+ * for a view out over the garden. It also never sinks below the ground.
+ */
+const camRay = new THREE.Raycaster();
+let camDist = null;
+function updateCamera(dt) {
+  const t = controls.target;
+  // keep the point you orbit around inside the garden walls (when panning)
+  t.x = THREE.MathUtils.clamp(t.x, -21, 21);
+  t.z = THREE.MathUtils.clamp(t.z, -18, 12);
+  t.y = THREE.MathUtils.clamp(t.y, -0.5, 4);
+  const dir = rig.position.clone().sub(t);
+  const want = dir.length();
+  dir.divideScalar(want);
+  camRay.set(t, dir);
+  camRay.far = want;
+  const hit = camRay.intersectObjects(env.colliders, true)[0];
+  const allowed = hit ? Math.max(0.5, hit.distance - 0.35) : want;
+  if (camDist === null || allowed < camDist) camDist = allowed; // move in at once (never show the inside of a wall)
+  else camDist += (allowed - camDist) * Math.min(1, dt * 5); // ease back out smoothly
+  camera.position.copy(t).addScaledVector(dir, camDist);
+  const floor = env.groundAt(camera.position.x, camera.position.z) + 0.35;
+  if (camera.position.y < floor) camera.position.y = floor;
+  camera.lookAt(t);
+}
+
+// ---------- Main loop ----------
+const timer = new THREE.Timer();
+const heightFn = (x, z) => sand.heightAt(x, z);
+renderer.setAnimationLoop(() => {
+  timer.update();
+  const dt = Math.min(timer.getDelta(), 0.05);
+  const t = timer.getElapsed();
+
+  controls.update();
+  updateCamera(dt);
+  tools.update(dt, t);
+  stones.step(dt, t);
+  sand.update();
+  dust.update(dt);
+  env.update(t, dt, heightFn);
+  day.update(dt);
+  audio.setWater(Math.max(0, 1 - camera.position.distanceTo(env.basin) / 16) ** 2);
+  audio.update();
+  grade.uniforms.uTime.value = t;
+
+  saveTimer += dt;
+  if (saveTimer > 4) {
+    saveTimer = 0;
+    save();
+  }
+
+  composer.render();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = rig.aspect = window.innerWidth / window.innerHeight;
+  rig.updateProjectionMatrix();
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Handy for debugging in the browser console
+window.garden = { renderer, scene, camera, rig, controls, sand, stones, tools, audio, gtao, day, env };
