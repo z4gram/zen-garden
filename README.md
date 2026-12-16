@@ -1,7 +1,7 @@
 # Zen Garden
 
 A relaxing 3D Japanese zen garden in your browser. Rake the sand, arrange the stones,
-and watch the day turn to night over the rice terraces.
+and watch the day turn to night over the rice terraces. (now working on mobile)
 
 **▶ Play: https://z4gram.github.io/zen-garden/**
 
