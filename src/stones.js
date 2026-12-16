@@ -3,8 +3,9 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GARDEN_W, GARDEN_D, MAX_STONES, STONE_SINK } from './config.js';
 
-const HOLD_LIFT = 1.1, LIFT_MIN = 0.03, LIFT_MAX = 4.5;
-const _box = new THREE.Box3();
+const HOLD_LIFT = 1.1, LIFT_MIN = 0.004, LIFT_MAX = 4.5;
+// Top vertical speeds of a held stone (m/s): slow enough that stones resting on it are carried, not flung
+const HOLD_UP_SPEED = 2, HOLD_DOWN_SPEED = 3;
 import { mulberry32, smoothstep } from './util.js';
 
 const STEP = 1 / 60;
@@ -143,6 +144,34 @@ normal = normalize(normal - (viewMatrix * vec4(bump * 0.035, 0.0)).xyz);`
   return mat;
 }
 
+/**
+ * The few points a stone's physics shape is built from: for each of `n` directions
+ * spread evenly over a sphere, the vertex that sticks out furthest that way. A hull of
+ * thousands of scanned points has hundreds of tiny faces, and two such stones resting
+ * on each other jitter forever (the contact keeps flipping between faces). This keeps
+ * the outline but only ~100 points, so stacks settle and sleep.
+ */
+function hullPoints(pos, n = 120) {
+  const count = pos.length / 3;
+  if (count <= n) return pos;
+  const picked = new Set();
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let k = 0; k < n; k++) {
+    const y = 1 - (2 * (k + 0.5)) / n, rr = Math.sqrt(1 - y * y), a = k * golden;
+    const dx = Math.cos(a) * rr, dz = Math.sin(a) * rr;
+    let best = 0, bestDot = -Infinity;
+    for (let i = 0; i < count; i++) {
+      const d = pos[i * 3] * dx + pos[i * 3 + 1] * y + pos[i * 3 + 2] * dz;
+      if (d > bestDot) { bestDot = d; best = i; }
+    }
+    picked.add(best);
+  }
+  const out = new Float32Array(picked.size * 3);
+  let o = 0;
+  for (const i of picked) { out[o++] = pos[i * 3]; out[o++] = pos[i * 3 + 1]; out[o++] = pos[i * 3 + 2]; }
+  return out;
+}
+
 /** Stones with real physics: they tumble, collide, clack and settle into the sand. */
 export class Stones {
   constructor(scene, sand, audio, dust, photo = null) {
@@ -156,6 +185,7 @@ export class Stones {
     this.held = null;
     this.holdTarget = new THREE.Vector3();
     this.holdYaw = 0;
+    this.riders = new Set();
     this.holdLift = HOLD_LIFT; // gap under a held stone (scroll wheel changes it)
     this.holdVel = new THREE.Vector3();
     this.acc = 0;
@@ -233,7 +263,7 @@ export class Stones {
         .setAngularDamping(0.5)
         .setCcdEnabled(true) // fast throws can't tunnel through walls or the ground
     );
-    const hull = RAPIER.ColliderDesc.convexHull(geo.attributes.position.array)
+    const hull = RAPIER.ColliderDesc.convexHull(hullPoints(geo.attributes.position.array))
       .setDensity(2.4)
       .setFriction(0.9)
       .setRestitution(0.08)
@@ -346,6 +376,7 @@ export class Stones {
     this.held = stone;
     stone.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     this.holdLift = HOLD_LIFT;
+    this.riders = this.findRiders();
     this.holdTarget.set(t.x, this.holdHeight(t.x, t.z), t.z);
     this.holdVel.set(0, 0, 0);
     this.holdYaw = 0;
@@ -369,24 +400,55 @@ export class Stones {
   /**
    * Where the held stone's centre should be over (x, z): its underside floats
    * `holdLift` above the highest thing beneath it, sand or another stone, so
-   * you can lower it gently onto the ground or set it on top of other stones.
+   * you can set it down gently or put it on top of other stones. The stone's
+   * real shape (as it's turned right now) is slid straight down from high up
+   * until it would first touch something: exact, whatever the rocks look like.
    */
   holdHeight(x, z) {
-    const s = this.held;
-    _box.setFromObject(s.mesh);
-    const t = s.body.translation();
-    const under = t.y - _box.min.y; // centre to underside
-    const hx = (_box.max.x - _box.min.x) / 2, hz = (_box.max.z - _box.min.z) / 2;
-    let top = -Infinity;
-    for (const [fx, fz] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5], [0.9, 0.9], [-0.9, 0.9], [0.9, -0.9], [-0.9, -0.9]]) {
-      const px = THREE.MathUtils.clamp(x + fx * hx, -GARDEN_W / 2, GARDEN_W / 2);
-      const pz = THREE.MathUtils.clamp(z + fz * hz, -GARDEN_D / 2, GARDEN_D / 2);
-      top = Math.max(top, this.groundAt(px, pz));
-      const ray = new RAPIER.Ray({ x: px, y: 20, z: pz }, { x: 0, y: -1, z: 0 });
-      const hit = this.world.castRay(ray, 40, true, undefined, undefined, undefined, s.body, (c) => this.byCollider.has(c.handle));
-      if (hit) top = Math.max(top, 20 - hit.timeOfImpact);
+    return this.restHeight(x, z) + this.holdLift;
+  }
+
+  /**
+   * Stones sitting on the held stone, and the ones sitting on those (a pile).
+   * They're ignored when measuring what's beneath: otherwise lifting a stone from
+   * the bottom of a pile would chase the stones it carries ever upward and fling them.
+   */
+  findRiders(prev = new Set()) {
+    const out = new Set();
+    const queue = [this.held];
+    // A rider bounces a little while carried, so it stays a rider (even without touching
+    // for a moment) until it has slid off: no longer above the held stone.
+    const h = this.held, ht = h.body.translation();
+    for (const o of this.list) {
+      if (o === h || !prev.has(o.collider.handle)) continue;
+      const t = o.body.translation();
+      if (t.y > ht.y && Math.hypot(t.x - ht.x, t.z - ht.z) < (h.r + o.r) * 1.1) { out.add(o.collider.handle); queue.push(o); }
     }
-    return top + this.holdLift + under;
+    while (queue.length) {
+      const a = queue.pop();
+      const ay = a.body.translation().y;
+      this.world.contactPairsWith(a.collider, (c) => {
+        const o = this.byCollider.get(c.handle);
+        if (!o || o === this.held || out.has(c.handle) || o.body.translation().y <= ay + 0.05) return;
+        let touching = false;
+        this.world.contactPair(a.collider, c, (m) => { if (m.numContacts() > 0) touching = true; });
+        if (touching) { out.add(c.handle); queue.push(o); }
+      });
+    }
+    return out;
+  }
+
+  /** Centre height at which the held stone would just touch what's beneath (x, z). */
+  restHeight(x, z) {
+    const s = this.held;
+    const FROM = 25;
+    const riders = this.riders;
+    const hit = this.world.castShape(
+      { x, y: FROM, z }, s.body.rotation(), { x: 0, y: -1, z: 0 }, s.collider.shape,
+      0, FROM + 5, false, undefined, undefined, undefined, s.body,
+      (c) => c.handle === this.hf.handle || (this.byCollider.has(c.handle) && !riders.has(c.handle)),
+    );
+    return hit ? FROM - hit.time_of_impact : this.groundAt(x, z) + s.size[1];
   }
 
   rotateHeld(amount) {
@@ -443,7 +505,16 @@ export class Stones {
     }
 
     // keep the held stone at its lift above what's beneath (scrolling changes it without moving the mouse)
-    if (this.held) this.holdTarget.y = this.holdHeight(this.holdTarget.x, this.holdTarget.z);
+    // Also look along the way: if the stone is too low to clear what's ahead, it climbs
+    // first and only then moves across (otherwise it would bulldoze the stone in its path).
+    let blocked = false;
+    if (this.held) {
+      this.riders = this.findRiders(this.riders);
+      const t = this.held.body.translation(), g = this.holdTarget;
+      const ahead = Math.max(this.restHeight((t.x + g.x) / 2, (t.z + g.z) / 2), this.restHeight(g.x, g.z));
+      g.y = Math.max(this.restHeight(t.x, t.z), ahead) + this.holdLift;
+      blocked = t.y < ahead + Math.min(this.holdLift, 0.02) - 0.01;
+    }
 
     this.acc = Math.min(this.acc + dt, STEP * 4);
     const yawQ = new THREE.Quaternion();
@@ -453,6 +524,9 @@ export class Stones {
         const b = this.held.body;
         const t = b.translation();
         const next = new THREE.Vector3(t.x, t.y, t.z).lerp(this.holdTarget, 0.2);
+        if (blocked) { next.x = t.x + (next.x - t.x) * 0.05; next.z = t.z + (next.z - t.z) * 0.05; }
+        // rise and sink at a gentle pace: a stone that shoots up launches anything stacked on it
+        next.y = THREE.MathUtils.clamp(next.y, t.y - HOLD_DOWN_SPEED * STEP, t.y + HOLD_UP_SPEED * STEP);
         this.holdVel.set((next.x - t.x) / STEP, 0, (next.z - t.z) / STEP);
         b.setNextKinematicTranslation(next);
         const r = b.rotation();
