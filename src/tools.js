@@ -54,14 +54,37 @@ export class Tools {
     this.cursor.visible = false;
     scene.add(this.cursor);
 
-    dom.addEventListener('pointermove', (e) => this.setNdc(e));
+    // Touch screens: one finger uses the tool; as soon as a second finger touches,
+    // the tool lets go (two fingers turn and zoom the camera instead).
+    this.touches = new Set();
+    this.multiTouch = false;
+    dom.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' && (!e.isPrimary || this.multiTouch)) return;
+      this.setNdc(e);
+    });
     dom.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      if (e.pointerType === 'touch') {
+        this.touches.add(e.pointerId);
+        if (this.touches.size > 1) {
+          this.multiTouch = true;
+          up();
+          this.ndc.set(9, 9);
+          return;
+        }
+      }
       this.setNdc(e);
       this.down = true;
       dom.setPointerCapture(e.pointerId);
       this.begin();
     });
+    const touchEnd = (e) => {
+      if (e.pointerType !== 'touch') return;
+      this.touches.delete(e.pointerId);
+      if (this.touches.size === 0) this.multiTouch = false;
+    };
+    dom.addEventListener('pointerup', touchEnd);
+    dom.addEventListener('pointercancel', touchEnd);
     const up = () => {
       if (!this.down) return;
       this.down = false;
@@ -149,10 +172,17 @@ export class Tools {
   }
 
   begin() {
+    // work out where we're pointing right now: a finger has no hover before it touches,
+    // so the last frame's position may be out of date (or nowhere)
+    this.hasPoint = this.pick();
+    this.onSand = this.hasPoint && Math.abs(this.point.x) < HW && Math.abs(this.point.z) < HD;
     if (!this.hasPoint) return;
     if (this.tool === 'stone') {
       const s = this.hoveredStone();
-      if (s) this.stones.grab(s);
+      if (s) {
+        this.stones.grab(s);
+        this.lastStone = s; // for the Remove button on touch screens
+      }
     } else if (this.tool === 'rake' && this.onSand) {
       this.raking = true;
       this.sand.beginStroke();

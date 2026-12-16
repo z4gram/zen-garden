@@ -121,13 +121,16 @@ function loadRocks(gltfLoader, id) {
   );
 }
 
-export async function loadPhotoAssets(renderer) {
+/** lightSky: use the small 1K sky (phones, low quality), falling back to the full one if it's missing. */
+export async function loadPhotoAssets(renderer, { lightSky = false } = {}) {
   if (LOOK !== 'photo') return null;
   try {
     const aniso = renderer.capabilities.getMaxAnisotropy();
     const gltf = new GLTFLoader();
     const [sky, rockLists, sand, ground, deck, planks, bark, rockTile, mossTile, grass, terrain, roofTiles, thatch, plaster, darkWood] = await Promise.all([
-      new HDRLoader().loadAsync(`${BASE}/sky.hdr`),
+      lightSky
+        ? new HDRLoader().loadAsync(`${BASE}/sky_1k.hdr`).catch(() => new HDRLoader().loadAsync(`${BASE}/sky.hdr`))
+        : new HDRLoader().loadAsync(`${BASE}/sky.hdr`),
       Promise.all(['boulder_01', 'namaqualand_boulder_02', 'rock_moss_set_01', 'rock_moss_set_02'].map((id) => loadRocks(gltf, id))),
       textureSet('sand_01', aniso),
       textureSet('forest_ground_04', aniso),

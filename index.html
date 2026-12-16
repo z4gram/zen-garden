@@ -2,7 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#14100c" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Zen Garden</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -85,16 +87,18 @@
     <div id="help" class="panel ui hidden">
       <h3>How to tend the garden</h3>
       <div class="keys">
-        <div><span class="kk"><span class="k">Left-drag</span></span>Use the tool</div>
-        <div><span class="kk"><span class="k">Right-drag</span></span>Look around</div>
-        <div><span class="kk"><span class="k">Scroll</span></span>Move closer or further</div>
-        <div><span class="kk"><span class="k">Middle-drag</span></span>Slide the view</div>
-        <div><span class="kk"><span class="k">1</span>–<span class="k">6</span></span>Choose a tool</div>
-        <div><span class="kk"><span class="k">[</span><span class="k">]</span></span>Tool size</div>
-        <div><span class="kk"><span class="k">Q</span><span class="k">E</span></span>Turn a held stone</div>
-        <div><span class="kk"><span class="k">X</span></span>Remove a held stone</div>
-        <div><span class="kk"><span class="k">P</span></span>Performance info</div>
-        <div><span class="kk"><span class="k">H</span></span>Show or hide this card</div>
+        <div class="only-touch"><span class="kk"><span class="k">1 finger</span></span>Use the tool</div>
+        <div class="only-touch"><span class="kk"><span class="k">2 fingers</span></span>Drag to turn, pinch to zoom</div>
+        <div class="only-mouse"><span class="kk"><span class="k">Left-drag</span></span>Use the tool</div>
+        <div class="only-mouse"><span class="kk"><span class="k">Right-drag</span></span>Look around</div>
+        <div class="only-mouse"><span class="kk"><span class="k">Scroll</span></span>Move closer or further</div>
+        <div class="only-mouse"><span class="kk"><span class="k">Middle-drag</span></span>Slide the view</div>
+        <div class="only-mouse"><span class="kk"><span class="k">1</span>–<span class="k">6</span></span>Choose a tool</div>
+        <div class="only-mouse"><span class="kk"><span class="k">[</span><span class="k">]</span></span>Tool size</div>
+        <div class="only-mouse"><span class="kk"><span class="k">Q</span><span class="k">E</span></span>Turn a held stone</div>
+        <div class="only-mouse"><span class="kk"><span class="k">X</span></span>Remove a held stone</div>
+        <div class="only-mouse"><span class="kk"><span class="k">P</span></span>Performance info</div>
+        <div class="only-mouse"><span class="kk"><span class="k">H</span></span>Show or hide this card</div>
       </div>
       <p class="note">Your garden saves itself as you go.</p>
     </div>
@@ -106,6 +110,7 @@
         <span id="context-extra">
           <label id="size-wrap"><span>Size</span><input id="size" type="range" min="0.6" max="2.2" step="0.22" value="1.1" /></label>
           <button id="add-stone"><svg class="icon"><use href="#i-plus" /></svg>Add stone</button>
+          <button id="remove-stone" class="ghost">Remove</button>
         </span>
       </div>
       <div id="toolbar">
@@ -116,7 +121,7 @@
         <button data-tool="dig"><span class="key">5</span><svg class="icon"><use href="#i-dig" /></svg>Dig</button>
         <button data-tool="stone"><span class="key">6</span><svg class="icon"><use href="#i-stone" /></svg>Stones</button>
       </div>
-      <div id="coach">Right-drag to look around · scroll to move closer · press H for all controls</div>
+      <div id="coach"><span class="only-mouse">Right-drag to look around · scroll to move closer · press H for all controls</span><span class="only-touch">Two fingers to turn and zoom · tap ? for help</span></div>
     </div>
 
     <div id="toast"></div>

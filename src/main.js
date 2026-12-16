@@ -41,6 +41,23 @@ const rig = camera.clone();
 const controls = new OrbitControls(rig, renderer.domElement);
 controls.target.set(0, 0, -0.5);
 controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+// touch screens: one finger is for the tools, two fingers turn and zoom the camera
+controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+const isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1;
+if (isTouch) document.body.classList.add('touch');
+
+/** Tall, narrow screens (phones held upright): widen the view so the whole garden fits. */
+function fitView() {
+  const a = window.innerWidth / window.innerHeight;
+  const fov = a >= 1.25 ? 42 : Math.min(68, (2 * Math.atan((Math.tan((21 * Math.PI) / 180) * 1.25) / a) * 180) / Math.PI);
+  camera.fov = rig.fov = fov;
+  camera.aspect = rig.aspect = a;
+  camera.updateProjectionMatrix();
+  rig.updateProjectionMatrix();
+}
+fitView();
+// held upright, start a little further back as well
+if (window.innerWidth / window.innerHeight < 0.8) rig.position.set(0, 12.5, 20);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.minDistance = 1.5;
@@ -107,7 +124,8 @@ const grade = new ShaderPass({
 composer.addPass(grade);
 
 // ---------- World ----------
-const photo = await loadPhotoAssets(renderer); // null in the classic look
+// phones and low quality load a smaller sky photo (the full 4K one is heavy on memory)
+const photo = await loadPhotoAssets(renderer, { lightSky: isTouch || quality.level === 'low' }); // null in the classic look
 const env = buildEnvironment(scene, renderer, photo, quality.settings);
 
 /** Puts the current graphics level into effect (most of it instantly). */
@@ -215,11 +233,13 @@ const TOOL_HINTS = {
   dig: 'Hold to dig the sand away',
   stone: 'Drag a stone to lift it · Q / E turn · X remove',
 };
+if (isTouch) TOOL_HINTS.stone = 'Drag a stone to move it';
 function selectTool(name) {
   tools.setTool(name);
   toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === name));
   $('size-wrap').style.display = name === 'stone' ? 'none' : '';
   $('add-stone').style.display = name === 'stone' ? '' : 'none';
+  $('remove-stone').style.display = name === 'stone' && isTouch ? '' : 'none';
   $('tool-hint').textContent = TOOL_HINTS[name];
 }
 selectTool('rake');
@@ -297,6 +317,16 @@ window.addEventListener('keydown', (e) => {
 });
 
 $('size').addEventListener('input', (e) => tools.setSize(parseFloat(e.target.value)));
+
+// touch screens have no X key: remove the stone you last moved
+$('remove-stone').addEventListener('click', () => {
+  const st = tools.lastStone;
+  if (st && stones.list.includes(st)) {
+    stones.remove(st);
+    tools.lastStone = null;
+    toast('Stone removed');
+  } else toast('Move a stone first, then tap Remove');
+});
 
 $('add-stone').addEventListener('click', () => {
   if (!stones.addRandom()) toast(`The garden holds up to ${MAX_STONES} stones`);
@@ -487,12 +517,10 @@ renderer.setAnimationLoop((now) => {
 });
 
 window.addEventListener('resize', () => {
-  camera.aspect = rig.aspect = window.innerWidth / window.innerHeight;
-  rig.updateProjectionMatrix();
-  camera.updateProjectionMatrix();
+  fitView();
   renderer.setSize(window.innerWidth, window.innerHeight);
   applyQuality(); // keeps the pixel budget right for the new window size
 });
 
 // Handy for debugging in the browser console
-window.garden = { quality, renderer, scene, camera, rig, controls, sand, stones, tools, audio, gtao, day, env, composer, bloom, grade };
+window.garden = { dust, quality, renderer, scene, camera, rig, controls, sand, stones, tools, audio, gtao, day, env, composer, bloom, grade };

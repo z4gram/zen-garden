@@ -12,8 +12,8 @@ export const LEVELS = {
   // pixels: the most pixels drawn per frame, so big and high-resolution (1440p/4K) screens
   // don't cost many times more than a normal one (the picture is scaled up smoothly)
   high: { label: 'High', pixels: 2.4e6, pixelRatio: 2, ao: true, bloom: true, shadow: 4096, moss: 1, grass: 1, terraceGrid: 0.25 },
-  medium: { label: 'Medium', pixels: 1.6e6, pixelRatio: 1, ao: false, bloom: true, shadow: 2048, moss: 0.55, grass: 0.6, terraceGrid: 0.5 },
-  low: { label: 'Low', pixels: 0.9e6, pixelRatio: 0.75, ao: false, bloom: false, shadow: 1024, moss: 0.25, grass: 0.35, terraceGrid: 0.5 },
+  medium: { label: 'Medium', pixels: 1.6e6, pixelRatio: 1.5, ao: false, bloom: true, shadow: 2048, moss: 0.55, grass: 0.6, terraceGrid: 0.5 },
+  low: { label: 'Low', pixels: 0.9e6, pixelRatio: 1.25, ao: false, bloom: false, shadow: 1024, moss: 0.25, grass: 0.35, terraceGrid: 0.5 },
 };
 const ORDER = ['high', 'medium', 'low'];
 

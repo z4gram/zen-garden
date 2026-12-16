@@ -50,6 +50,8 @@ console.log('Sky:', SKY.id);
 {
   const f = await files(SKY.id);
   await download(f.hdri[SKY.res].hdr.url, join(OUT, 'sky.hdr'));
+  // a small copy of the same sky for phones and low quality (far less memory)
+  await download(f.hdri['1k'].hdr.url, join(OUT, 'sky_1k.hdr'));
 }
 
 for (const id of MODELS) {
