@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GARDEN_W, GARDEN_D, MAX_STONES, STONE_SINK } from './config.js';
+
+const HOLD_LIFT = 1.1, LIFT_MIN = 0.03, LIFT_MAX = 4.5;
+const _box = new THREE.Box3();
 import { mulberry32, smoothstep } from './util.js';
 
 const STEP = 1 / 60;
@@ -153,6 +156,7 @@ export class Stones {
     this.held = null;
     this.holdTarget = new THREE.Vector3();
     this.holdYaw = 0;
+    this.holdLift = HOLD_LIFT; // gap under a held stone (scroll wheel changes it)
     this.holdVel = new THREE.Vector3();
     this.acc = 0;
     this.changed = false;
@@ -341,7 +345,8 @@ export class Stones {
     }
     this.held = stone;
     stone.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-    this.holdTarget.set(t.x, this.groundAt(t.x, t.z) + stone.size[1] + 0.9, t.z);
+    this.holdLift = HOLD_LIFT;
+    this.holdTarget.set(t.x, this.holdHeight(t.x, t.z), t.z);
     this.holdVel.set(0, 0, 0);
     this.holdYaw = 0;
     this.audio.lift();
@@ -352,7 +357,36 @@ export class Stones {
     const m = this.held.r + 0.05;
     const x = THREE.MathUtils.clamp(point.x, -GARDEN_W / 2 + m, GARDEN_W / 2 - m);
     const z = THREE.MathUtils.clamp(point.z, -GARDEN_D / 2 + m, GARDEN_D / 2 - m);
-    this.holdTarget.set(x, this.groundAt(x, z) + this.held.size[1] + 0.9, z);
+    this.holdTarget.set(x, this.holdHeight(x, z), z);
+  }
+
+  /** Scroll wheel: raise (+) or lower (-) the held stone. */
+  liftHeld(amount) {
+    if (!this.held) return;
+    this.holdLift = THREE.MathUtils.clamp(this.holdLift + amount, LIFT_MIN, LIFT_MAX);
+  }
+
+  /**
+   * Where the held stone's centre should be over (x, z): its underside floats
+   * `holdLift` above the highest thing beneath it, sand or another stone, so
+   * you can lower it gently onto the ground or set it on top of other stones.
+   */
+  holdHeight(x, z) {
+    const s = this.held;
+    _box.setFromObject(s.mesh);
+    const t = s.body.translation();
+    const under = t.y - _box.min.y; // centre to underside
+    const hx = (_box.max.x - _box.min.x) / 2, hz = (_box.max.z - _box.min.z) / 2;
+    let top = -Infinity;
+    for (const [fx, fz] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5], [0.9, 0.9], [-0.9, 0.9], [0.9, -0.9], [-0.9, -0.9]]) {
+      const px = THREE.MathUtils.clamp(x + fx * hx, -GARDEN_W / 2, GARDEN_W / 2);
+      const pz = THREE.MathUtils.clamp(z + fz * hz, -GARDEN_D / 2, GARDEN_D / 2);
+      top = Math.max(top, this.groundAt(px, pz));
+      const ray = new RAPIER.Ray({ x: px, y: 20, z: pz }, { x: 0, y: -1, z: 0 });
+      const hit = this.world.castRay(ray, 40, true, undefined, undefined, undefined, s.body, (c) => this.byCollider.has(c.handle));
+      if (hit) top = Math.max(top, 20 - hit.timeOfImpact);
+    }
+    return top + this.holdLift + under;
   }
 
   rotateHeld(amount) {
@@ -407,6 +441,9 @@ export class Stones {
       s.prevSpeed = Math.hypot(v.x, v.y, v.z);
       s.prevVel = [v.x, v.y, v.z];
     }
+
+    // keep the held stone at its lift above what's beneath (scrolling changes it without moving the mouse)
+    if (this.held) this.holdTarget.y = this.holdHeight(this.holdTarget.x, this.holdTarget.z);
 
     this.acc = Math.min(this.acc + dt, STEP * 4);
     const yawQ = new THREE.Quaternion();

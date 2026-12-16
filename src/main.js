@@ -231,7 +231,7 @@ const TOOL_HINTS = {
   level: 'Drag to smooth the sand flat',
   pile: 'Hold to pour sand into a mound',
   dig: 'Hold to dig the sand away',
-  stone: 'Drag a stone to lift it · Q / E turn · X remove',
+  stone: 'Drag a stone to lift it · scroll raises / lowers · Q / E turn · X remove',
 };
 if (isTouch) TOOL_HINTS.stone = 'Drag a stone to move it';
 function selectTool(name) {

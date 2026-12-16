@@ -99,6 +99,16 @@ export class Tools {
     dom.addEventListener('pointercancel', up);
     dom.addEventListener('pointerleave', () => this.ndc.set(9, 9));
 
+    // Scroll wheel while holding a stone: raise / lower it (instead of zooming the camera).
+    // Capture phase on window runs before OrbitControls' own wheel listener.
+    window.addEventListener('wheel', (e) => {
+      if (!this.stones.held) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      this.stones.liftHeld(-dy * 0.0015);
+    }, { capture: true, passive: false });
+
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyQ') this.stones.rotateHeld(0.5);
       if (e.code === 'KeyE') this.stones.rotateHeld(-0.5);
