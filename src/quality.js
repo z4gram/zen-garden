@@ -9,9 +9,11 @@
 const KEY = 'zen-garden-quality-v1';
 
 export const LEVELS = {
-  high: { label: 'High', pixelRatio: 2, ao: true, bloom: true, shadow: 4096, moss: 1, grass: 1, terraceGrid: 0.25 },
-  medium: { label: 'Medium', pixelRatio: 1, ao: false, bloom: true, shadow: 2048, moss: 0.55, grass: 0.6, terraceGrid: 0.5 },
-  low: { label: 'Low', pixelRatio: 0.75, ao: false, bloom: false, shadow: 1024, moss: 0.25, grass: 0.35, terraceGrid: 0.5 },
+  // pixels: the most pixels drawn per frame, so big and high-resolution (1440p/4K) screens
+  // don't cost many times more than a normal one (the picture is scaled up smoothly)
+  high: { label: 'High', pixels: 2.4e6, pixelRatio: 2, ao: true, bloom: true, shadow: 4096, moss: 1, grass: 1, terraceGrid: 0.25 },
+  medium: { label: 'Medium', pixels: 1.6e6, pixelRatio: 1, ao: false, bloom: true, shadow: 2048, moss: 0.55, grass: 0.6, terraceGrid: 0.5 },
+  low: { label: 'Low', pixels: 0.9e6, pixelRatio: 0.75, ao: false, bloom: false, shadow: 1024, moss: 0.25, grass: 0.35, terraceGrid: 0.5 },
 };
 const ORDER = ['high', 'medium', 'low'];
 
@@ -30,7 +32,7 @@ function guessLevel() {
     const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
     const name = (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '').toLowerCase();
     gl && gl.getExtension('WEBGL_lose_context')?.loseContext(); // only needed for the name
-    if (/mobile|android|iphone|ipad/i.test(navigator.userAgent) || /mali|adreno|powervr|swiftshader|llvmpipe/.test(name)) return 'low';
+    if (/mobile|android|iphone|ipad/i.test(navigator.userAgent) || /mali|adreno|powervr|swiftshader|llvmpipe|basic render/.test(name)) return 'low';
     if (/intel|uhd|iris|radeon\(tm\) graphics|vega \d+ graphics/.test(name)) return 'medium';
     return 'high';
   } catch {
@@ -84,15 +86,23 @@ export class Quality {
    * dt is the real time since the last drawn frame, in seconds.
    */
   watch(dt) {
-    if (this.choice !== 'auto' || dt <= 0 || dt > 0.5) return; // ignore pauses (e.g. another tab)
+    if (this.choice !== 'auto') return;
+    // Only judge while the game is the window in front: browsers draw background
+    // windows slowly on purpose, which would look like a slow computer.
+    if (dt <= 0 || dt > 0.5 || document.visibilityState !== 'visible' || !document.hasFocus()) {
+      this.frames.length = 0;
+      this.calm = 0;
+      return;
+    }
     this.calm += dt;
     if (this.calm < 3) return; // let things settle after loading or a change
     this.frames.push(dt);
     if (this.frames.length < 150) return;
-    const avg = this.frames.reduce((a, b) => a + b, 0) / this.frames.length;
+    // the typical frame (the middle one), so a few one-off hitches don't count
+    const typical = this.frames.slice().sort((a, b) => a - b)[this.frames.length >> 1];
     this.frames.length = 0;
     const i = ORDER.indexOf(this.autoLevel);
-    if (avg > 1 / 40 && i < ORDER.length - 1) {
+    if (typical > 1 / 40 && i < ORDER.length - 1) {
       this.autoLevel = ORDER[i + 1];
       this.calm = 0;
       this.save();

@@ -42,6 +42,15 @@ body.intro-open .ui { opacity: 0; pointer-events: none; }
 }
 #brand .name { font-family: var(--serif); font-size: 17px; letter-spacing: 3.5px; text-transform: uppercase; color: var(--paper); opacity: 0.92; }
 
+/* performance readout */
+#perf {
+  position: fixed; top: 62px; left: 20px; max-width: 340px; padding: 10px 14px; border-radius: 12px;
+  background: var(--ink-strong); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 1px solid var(--line);
+  font-size: 12px; line-height: 1.6; color: var(--paper-soft); white-space: pre-line; pointer-events: none;
+}
+#perf.hidden { display: none; }
+#perf .warn { color: #f0b48a; }
+
 /* ---------- top right: clock and options ---------- */
 #corner { position: fixed; top: 16px; right: 18px; display: flex; gap: 8px; align-items: center; }
 #corner button {

@@ -113,7 +113,8 @@ const env = buildEnvironment(scene, renderer, photo, quality.settings);
 /** Puts the current graphics level into effect (most of it instantly). */
 function applyQuality() {
   const s = quality.settings;
-  const pr = Math.min(window.devicePixelRatio, s.pixelRatio);
+  const budget = Math.sqrt(s.pixels / (window.innerWidth * window.innerHeight));
+  const pr = Math.min(window.devicePixelRatio, s.pixelRatio, budget);
   renderer.setPixelRatio(pr);
   composer.setPixelRatio(pr);
   composer.setSize(window.innerWidth, window.innerHeight);
@@ -178,6 +179,10 @@ if (hasSave) {
   defaultGarden();
 }
 stones.changed = sand.changed = false;
+
+// Prepare the shaders for everything in the world now, while the welcome screen is up,
+// so nothing stutters the first time it comes into view (in parallel where the browser can)
+renderer.compileAsync(scene, camera).catch(() => {});
 
 const tools = new Tools({ camera, dom: renderer.domElement, scene, sand, stones, audio, dust });
 
@@ -406,12 +411,55 @@ function updateCamera(dt) {
 // ---------- Main loop ----------
 const timer = new THREE.Timer();
 const heightFn = (x, z) => sand.heightAt(x, z);
+// ---------- Performance readout (press P) ----------
+// Frames per second, the slowest recent frame, screen size, quality, and which graphics
+// chip the browser is really using (gaming laptops often run browsers on the weak one).
+const gpuName = (() => {
+  const gl = renderer.getContext();
+  const d = gl.getExtension('WEBGL_debug_renderer_info');
+  const raw = d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : 'unknown';
+  return raw.replace(/^ANGLE \(/, '').replace(/\s*\(0x[0-9a-f]+\)/i, '').replace(/\s*Direct3D.*$/i, '').replace(/^[^,]*,\s*/, '');
+})();
+const gpuHint = /swiftshader|llvmpipe|basic render|microsoft/i.test(gpuName)
+  ? 'The browser is drawing without the graphics card. Turn on "Use graphics acceleration" in the browser settings.'
+  : /intel|uhd|iris/i.test(gpuName)
+    ? 'The browser is using built-in graphics. On a gaming laptop: Windows Settings > Display > Graphics > your browser > High performance, then restart the browser.'
+    : '';
+const perf = { frames: 0, time: 0, worst: 0 };
+function perfTick(dt) {
+  if (dt <= 0 || dt > 1) return;
+  perf.frames++;
+  perf.time += dt;
+  perf.worst = Math.max(perf.worst, dt);
+  if (perf.time < 0.5) return;
+  const el = $('perf');
+  if (!el.classList.contains('hidden')) {
+    const pr = renderer.getPixelRatio();
+    el.textContent =
+      `${Math.round(perf.frames / perf.time)} fps · slowest frame ${Math.round(perf.worst * 1000)} ms\n` +
+      `${window.innerWidth}×${window.innerHeight} drawn at ${pr.toFixed(2)}× (${Math.round(window.innerWidth * pr)}×${Math.round(window.innerHeight * pr)})\n` +
+      `Quality: ${quality.settings.label}${quality.choice === 'auto' ? ' (Auto)' : ''}\n` +
+      `Graphics: ${gpuName}`;
+    if (gpuHint) {
+      const w = document.createElement('div');
+      w.className = 'warn';
+      w.textContent = gpuHint;
+      el.appendChild(w);
+    }
+  }
+  perf.frames = perf.time = perf.worst = 0;
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyP' && $('modal').classList.contains('hidden')) $('perf').classList.toggle('hidden');
+});
+
 // At most about 60 frames a second: smooth, but it doesn't make the graphics card
 // work flat out on fast screens (120/144 Hz), which keeps computers cool and quiet.
 let lastFrame = 0;
 renderer.setAnimationLoop((now) => {
   if (now - lastFrame < 1000 / 60 - 3) return;
   quality.watch((now - lastFrame) / 1000);
+  perfTick((now - lastFrame) / 1000);
   lastFrame = now;
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.05);
@@ -443,7 +491,7 @@ window.addEventListener('resize', () => {
   rig.updateProjectionMatrix();
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth, window.innerHeight);
+  applyQuality(); // keeps the pixel budget right for the new window size
 });
 
 // Handy for debugging in the browser console
