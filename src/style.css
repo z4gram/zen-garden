@@ -121,6 +121,18 @@ body.intro-open .ui { opacity: 0; pointer-events: none; }
 .row-btn span { display: flex; flex-direction: column; font-size: 14px; gap: 2px; }
 .row-btn small { font-size: 12px; color: var(--paper-faint); }
 
+/* graphics setting */
+.setting { margin-top: 12px; padding: 14px 12px 4px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px; }
+.setting-label { font-size: 14px; }
+.setting small { font-size: 12px; color: var(--paper-faint); }
+.seg { display: flex; padding: 3px; border-radius: 999px; background: rgba(241, 232, 216, 0.07); border: 1px solid var(--line); }
+.seg button {
+  flex: 1; padding: 6px 0; border: none; border-radius: 999px; background: transparent; cursor: pointer;
+  font-size: 12.5px; color: var(--paper-soft); transition: background 0.15s, color 0.15s;
+}
+.seg button:hover { color: var(--paper); }
+.seg button.on { background: var(--paper); color: #2a2018; }
+
 /* help */
 #help { width: 360px; }
 .keys { display: grid; gap: 9px; font-size: 13.5px; color: var(--paper-soft); }

@@ -796,6 +796,7 @@ export function buildJapan(scene, opts) {
   // Trees grow in natural patches (forestMask) on the hills. Each tree shape is
   // drawn many times in one go ("instancing"), so thousands of trees stay fast.
   const pineShapes = [11, 22, 33, 44].map((s) => growForestPine(s, 1));
+  const farPineShapes = [11, 22, 33, 44].map((s) => growForestPine(s, 1, true));
   const cherryShapes = [7, 8].map((s) => growSakura(s, 1));
   const spots = pineShapes.map(() => ({ near: [], far: [] }));
   const cherrySpots = cherryShapes.map(() => []);
@@ -836,7 +837,7 @@ export function buildJapan(scene, opts) {
   };
   pineShapes.forEach((shape, i) => {
     instance(shape, spots[i].near, true);
-    instance(shape, spots[i].far, false);
+    instance(farPineShapes[i], spots[i].far, false);
   });
   cherryShapes.forEach((shape, i) => instance(shape, cherrySpots[i], false));
   // paper screens glow from the lamps inside (the lattice stays dark)

@@ -236,14 +236,14 @@ export function growPine(seed, scale = 0.12) {
 }
 
 /** A lighter pine for whole forests (fewer branches, bigger needle sprays): fast enough to draw by the thousand. */
-export function growForestPine(seed, scale = 1) {
+// far = a much lighter version for distant hillsides (fewer branches and bigger, fewer
+// leaf cards): from that far away, in the haze, it looks the same and draws far faster.
+export function growForestPine(seed, scale = 1, far = false) {
   return growTree(
     'Pine Medium',
-    {
-      seed,
-      branch: { children: { 0: 44 }, sections: { 0: 8, 1: 4 }, segments: { 0: 6, 1: 3 } },
-      leaves: { count: 14, size: 4.2, alphaTest: 0.35 },
-    },
+    far
+      ? { seed, branch: { children: { 0: 20 }, sections: { 0: 5, 1: 2 }, segments: { 0: 5, 1: 3 } }, leaves: { count: 8, size: 6.4, alphaTest: 0.35 } }
+      : { seed, branch: { children: { 0: 44 }, sections: { 0: 8, 1: 4 }, segments: { 0: 6, 1: 3 } }, leaves: { count: 14, size: 4.2, alphaTest: 0.35 } },
     { scale, leafTint: 0xc2cfae, barkTint: 0x4a3d35, sway: 0.2 }
   );
 }

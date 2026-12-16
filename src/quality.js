@@ -1,0 +1,102 @@
+/**
+ * Graphics quality. "Auto" (the default) starts from a guess based on the
+ * graphics card, then watches how smoothly the game runs and steps down if it
+ * struggles. Players can also pick High, Medium or Low themselves.
+ *
+ * Most settings change instantly; the ground detail under the rice terraces is
+ * decided when the game loads (it uses the level remembered from last time).
+ */
+const KEY = 'zen-garden-quality-v1';
+
+export const LEVELS = {
+  high: { label: 'High', pixelRatio: 2, ao: true, bloom: true, shadow: 4096, moss: 1, grass: 1, terraceGrid: 0.25 },
+  medium: { label: 'Medium', pixelRatio: 1, ao: false, bloom: true, shadow: 2048, moss: 0.55, grass: 0.6, terraceGrid: 0.5 },
+  low: { label: 'Low', pixelRatio: 0.75, ao: false, bloom: false, shadow: 1024, moss: 0.25, grass: 0.35, terraceGrid: 0.5 },
+};
+const ORDER = ['high', 'medium', 'low'];
+
+function load() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+/** A first guess from the graphics card's name: phones and built-in laptop graphics start lower. */
+function guessLevel() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    const name = (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '').toLowerCase();
+    gl && gl.getExtension('WEBGL_lose_context')?.loseContext(); // only needed for the name
+    if (/mobile|android|iphone|ipad/i.test(navigator.userAgent) || /mali|adreno|powervr|swiftshader|llvmpipe/.test(name)) return 'low';
+    if (/intel|uhd|iris|radeon\(tm\) graphics|vega \d+ graphics/.test(name)) return 'medium';
+    return 'high';
+  } catch {
+    return 'medium';
+  }
+}
+
+export class Quality {
+  constructor() {
+    const saved = load();
+    this.choice = saved.choice || 'auto'; // 'auto' or a level name
+    // Auto starts one level above where it settled last time (never above the first guess),
+    // so a one-off slow moment doesn't keep the garden on a lower setting forever
+    const guess = guessLevel();
+    const last = ORDER.indexOf(saved.autoLevel);
+    this.autoLevel = last < 0 ? guess : ORDER[Math.max(ORDER.indexOf(guess), last - 1)];
+    this.listeners = [];
+    this.frames = [];
+    this.calm = 0;
+  }
+
+  /** The level in use right now. */
+  get level() {
+    return this.choice === 'auto' ? this.autoLevel : this.choice;
+  }
+
+  get settings() {
+    return LEVELS[this.level];
+  }
+
+  save() {
+    localStorage.setItem(KEY, JSON.stringify({ choice: this.choice, autoLevel: this.autoLevel }));
+  }
+
+  /** Called whenever the level changes (the game applies the new settings). */
+  onChange(fn) {
+    this.listeners.push(fn);
+  }
+
+  set(choice) {
+    this.choice = choice;
+    this.frames.length = 0;
+    this.calm = 0;
+    this.save();
+    for (const fn of this.listeners) fn(this);
+  }
+
+  /**
+   * Auto mode: keeps an eye on how long frames take. If the game runs below
+   * about 40 frames a second for a few seconds, it steps down one level.
+   * dt is the real time since the last drawn frame, in seconds.
+   */
+  watch(dt) {
+    if (this.choice !== 'auto' || dt <= 0 || dt > 0.5) return; // ignore pauses (e.g. another tab)
+    this.calm += dt;
+    if (this.calm < 3) return; // let things settle after loading or a change
+    this.frames.push(dt);
+    if (this.frames.length < 150) return;
+    const avg = this.frames.reduce((a, b) => a + b, 0) / this.frames.length;
+    this.frames.length = 0;
+    const i = ORDER.indexOf(this.autoLevel);
+    if (avg > 1 / 40 && i < ORDER.length - 1) {
+      this.autoLevel = ORDER[i + 1];
+      this.calm = 0;
+      this.save();
+      for (const fn of this.listeners) fn(this);
+    }
+  }
+}

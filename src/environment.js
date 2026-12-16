@@ -91,7 +91,8 @@ export function forestMask(x, z) {
   return patches * smoothstep(38, 70, r) * (1 - smoothstep(330, 380, r)) * valley;
 }
 
-export function buildEnvironment(scene, renderer, photo = null) {
+export function buildEnvironment(scene, renderer, photo = null, quality = { terraceGrid: 0.25 }) {
+  const detail = {}; // things the graphics quality can thin out (see setDetail)
   const rng = mulberry32(2024);
   const updaters = [];
   const windUniform = { value: 0 };
@@ -374,7 +375,8 @@ export function buildEnvironment(scene, renderer, photo = null) {
     //     banks between fields are smooth curves, not zigzags
     {
       const W = TB.x1 - TB.x0, D = TB.z1 - TB.z0;
-      const fine = new THREE.PlaneGeometry(W, D, Math.round(W / 0.25), Math.round(D / 0.25)).rotateX(-Math.PI / 2);
+      const grid = quality.terraceGrid || 0.25; // finer on high quality
+      const fine = new THREE.PlaneGeometry(W, D, Math.round(W / grid), Math.round(D / grid)).rotateX(-Math.PI / 2);
       fine.translate((TB.x0 + TB.x1) / 2, 0, (TB.z0 + TB.z1) / 2);
       const p = fine.attributes.position;
       for (let i = 0; i < p.count; i++) p.setY(i, landHeight(p.getX(i), p.getZ(i)));
@@ -930,7 +932,7 @@ transformed.z += w * bend * ${(0.03 * amount).toFixed(3)} * uWind;`
     // 1) moss: many tiny, soft tufts, densest around the sand where you look most
     {
       const count = 26000;
-      const mesh = new THREE.InstancedMesh(makeTuft(7, 0.05, 0.06, 0.028, 1.6), swayMaterial(0.25), count);
+      const mesh = (detail.moss = new THREE.InstancedMesh(makeTuft(7, 0.05, 0.06, 0.028, 1.6), swayMaterial(0.25), count));
       let n = 0, tries = 0;
       while (n < count && tries++ < count * 20) {
         p.set((rng() * 2 - 1) * PROPERTY.x, 0, PROPERTY.zBack + rng() * (PROPERTY.zFront - PROPERTY.zBack));
@@ -954,7 +956,7 @@ transformed.z += w * bend * ${(0.03 * amount).toFixed(3)} * uWind;`
     // 2) taller grass: along the inside of the walls and in the fields outside
     {
       const count = 7000;
-      const mesh = new THREE.InstancedMesh(makeTuft(6, 0.3, 0.16, 0.045, 1.0), swayMaterial(1), count);
+      const mesh = (detail.grass = new THREE.InstancedMesh(makeTuft(6, 0.3, 0.16, 0.045, 1.0), swayMaterial(1), count));
       let n = 0, tries = 0;
       while (n < count && tries++ < count * 30) {
         const a = rng() * Math.PI * 2, d = 6 + Math.pow(rng(), 1.4) * 44;
@@ -1085,9 +1087,27 @@ transformed.z += w * bend * ${(0.03 * amount).toFixed(3)} * uWind;`
     for (const l of andonLights) l.intensity = 3.2 * st.night;
   }
 
+  // the moss and grass were placed in random order, so showing only the first part
+  // of them thins them out evenly
+  detail.mossFull = detail.moss.count;
+  detail.grassFull = detail.grass.count;
+  /** Graphics quality: how much moss and grass to draw, and how sharp the shadows are. */
+  function setDetail(s) {
+    detail.moss.count = Math.floor(detail.mossFull * s.moss);
+    detail.grass.count = Math.floor(detail.grassFull * s.grass);
+    if (sun.shadow.mapSize.x !== s.shadow) {
+      sun.shadow.mapSize.set(s.shadow, s.shadow);
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
+      }
+    }
+  }
+
   return {
     sun,
     setTime,
+    setDetail,
     basin: basinPos, // where the water trickles (for its sound)
     colliders: world.colliders, // things the camera must not pass through
     // ground height for the camera: the deck and house floor count as ground

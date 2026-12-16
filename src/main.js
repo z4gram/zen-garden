@@ -16,6 +16,9 @@ import { saveGarden, loadGarden, clearSave } from './save.js';
 import { MAX_STONES } from './config.js';
 import { loadPhotoAssets } from './assets.js';
 import { DayNight, timeName } from './daynight.js';
+import { Quality } from './quality.js';
+
+const quality = new Quality(); // graphics level: Auto (default), High, Medium or Low
 
 // ---------- Renderer ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -105,7 +108,20 @@ composer.addPass(grade);
 
 // ---------- World ----------
 const photo = await loadPhotoAssets(renderer); // null in the classic look
-const env = buildEnvironment(scene, renderer, photo);
+const env = buildEnvironment(scene, renderer, photo, quality.settings);
+
+/** Puts the current graphics level into effect (most of it instantly). */
+function applyQuality() {
+  const s = quality.settings;
+  const pr = Math.min(window.devicePixelRatio, s.pixelRatio);
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  gtao.enabled = s.ao;
+  bloom.enabled = s.bloom;
+  env.setDetail(s);
+}
+applyQuality();
 const audio = new GardenAudio();
 const day = new DayNight({ env, renderer, bloom, grade, audio });
 const sand = new Sand(scene, photo);
@@ -245,6 +261,20 @@ document.querySelectorAll('.presets button').forEach((b) =>
     day.save();
   })
 );
+// graphics quality
+function showQuality() {
+  document.querySelectorAll('#quality-seg button').forEach((b) => b.classList.toggle('on', b.dataset.q === quality.choice));
+  $('quality-note').textContent =
+    quality.choice === 'auto'
+      ? `Auto: running on ${quality.settings.label}. It steps down by itself if the garden runs slowly.`
+      : 'Lower settings run more smoothly on slower computers.';
+}
+document.querySelectorAll('#quality-seg button').forEach((b) => b.addEventListener('click', () => quality.set(b.dataset.q)));
+quality.onChange(() => {
+  applyQuality();
+  showQuality();
+});
+showQuality();
 $('time-flow').checked = day.flowing;
 $('time-flow').addEventListener('change', (e) => day.setFlowing(e.target.checked));
 toolButtons.forEach((b) => b.addEventListener('click', () => selectTool(b.dataset.tool)));
@@ -376,7 +406,13 @@ function updateCamera(dt) {
 // ---------- Main loop ----------
 const timer = new THREE.Timer();
 const heightFn = (x, z) => sand.heightAt(x, z);
-renderer.setAnimationLoop(() => {
+// At most about 60 frames a second: smooth, but it doesn't make the graphics card
+// work flat out on fast screens (120/144 Hz), which keeps computers cool and quiet.
+let lastFrame = 0;
+renderer.setAnimationLoop((now) => {
+  if (now - lastFrame < 1000 / 60 - 3) return;
+  quality.watch((now - lastFrame) / 1000);
+  lastFrame = now;
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.05);
   const t = timer.getElapsed();
@@ -411,4 +447,4 @@ window.addEventListener('resize', () => {
 });
 
 // Handy for debugging in the browser console
-window.garden = { renderer, scene, camera, rig, controls, sand, stones, tools, audio, gtao, day, env };
+window.garden = { quality, renderer, scene, camera, rig, controls, sand, stones, tools, audio, gtao, day, env, composer, bloom, grade };
