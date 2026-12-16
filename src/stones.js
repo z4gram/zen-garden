@@ -170,11 +170,12 @@ export class Stones {
     // Safety floor under the sand, plus invisible walls so stones stay inside the frame
     const fixed = (hx, hy, hz, x, y, z) =>
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(1));
-    fixed(GARDEN_W / 2 + 1, 0.5, GARDEN_D / 2 + 1, 0, -0.6, 0);
-    fixed(GARDEN_W / 2 + 1, 3, 0.25, 0, 2, -GARDEN_D / 2 - 0.25);
-    fixed(GARDEN_W / 2 + 1, 3, 0.25, 0, 2, GARDEN_D / 2 + 0.25);
-    fixed(0.25, 3, GARDEN_D / 2 + 1, -GARDEN_W / 2 - 0.25, 2, 0);
-    fixed(0.25, 3, GARDEN_D / 2 + 1, GARDEN_W / 2 + 0.25, 2, 0);
+    // (thick and tall, so a fast stone can't skip through or fly over them)
+    fixed(GARDEN_W / 2 + 2, 1, GARDEN_D / 2 + 2, 0, -1.1, 0);
+    fixed(GARDEN_W / 2 + 2, 6, 1, 0, 5, -GARDEN_D / 2 - 1);
+    fixed(GARDEN_W / 2 + 2, 6, 1, 0, 5, GARDEN_D / 2 + 1);
+    fixed(1, 6, GARDEN_D / 2 + 2, -GARDEN_W / 2 - 1, 5, 0);
+    fixed(1, 6, GARDEN_D / 2 + 2, GARDEN_W / 2 + 1, 5, 0);
     this.rebuildGround();
   }
 
@@ -226,6 +227,7 @@ export class Stones {
         .setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] })
         .setLinearDamping(0.15)
         .setAngularDamping(0.5)
+        .setCcdEnabled(true) // fast throws can't tunnel through walls or the ground
     );
     const hull = RAPIER.ColliderDesc.convexHull(geo.attributes.position.array)
       .setDensity(2.4)
@@ -267,6 +269,29 @@ export class Stones {
       p: [x, this.groundAt(x, z) + 3.5, z],
       q: [q.x, q.y, q.z, q.w],
     });
+  }
+
+  /**
+   * Did this stone get out of the garden (through a wall, over it, or under
+   * the sand)? Then drop it back in at the nearest spot inside, so it can be
+   * seen, moved and removed again. Returns true if it was brought back.
+   */
+  rescue(s) {
+    if (s === this.held) return false;
+    const t = s.body.translation();
+    const out = Math.abs(t.x) > GARDEN_W / 2 + 0.1 || Math.abs(t.z) > GARDEN_D / 2 + 0.1;
+    const below = t.y < this.groundAt(THREE.MathUtils.clamp(t.x, -GARDEN_W / 2, GARDEN_W / 2), THREE.MathUtils.clamp(t.z, -GARDEN_D / 2, GARDEN_D / 2)) - s.size[1] - 0.3;
+    if (!out && !below && t.y < 30 && Number.isFinite(t.x + t.y + t.z)) return false;
+    const m = s.r + 0.2;
+    const x = THREE.MathUtils.clamp(Number.isFinite(t.x) ? t.x : 0, -GARDEN_W / 2 + m, GARDEN_W / 2 - m);
+    const z = THREE.MathUtils.clamp(Number.isFinite(t.z) ? t.z : 0, -GARDEN_D / 2 + m, GARDEN_D / 2 - m);
+    s.body.setTranslation({ x, y: this.groundAt(x, z) + Math.max(...s.size) + 1.5, z }, true);
+    s.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    s.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    s.pressedAt = null;
+    s.moving = true;
+    this.changed = true;
+    return true;
   }
 
   remove(stone) {
@@ -357,6 +382,8 @@ export class Stones {
   /** Let physics run with no sounds or sand effects, e.g. when loading a garden. */
   settle(steps = 240) {
     if (this.sand.baseVersion !== this.hfVersion) this.rebuildGround();
+    // stones lost in an older garden come back in
+    if (this.list.some((s) => this.rescue(s))) steps = Math.max(steps, 240);
     for (let i = 0; i < steps; i++) this.world.step(this.events);
     this.events.drainContactForceEvents(() => {});
     this.list.forEach((s) => { this.sync(s); s.moving = false; s.airborne = false; });
@@ -428,6 +455,7 @@ export class Stones {
     });
 
     for (const s of this.list) {
+      this.rescue(s);
       this.sync(s);
       if (s === this.held) continue;
       const sleeping = s.body.isSleeping();
