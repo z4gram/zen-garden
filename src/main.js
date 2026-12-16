@@ -233,13 +233,14 @@ const TOOL_HINTS = {
   dig: 'Hold to dig the sand away',
   stone: 'Drag a stone to lift it · scroll raises / lowers · Q / E turn · X remove',
 };
-if (isTouch) TOOL_HINTS.stone = 'Drag a stone to move it';
+if (isTouch) TOOL_HINTS.stone = 'Drag a stone · ▲ ▼ with another finger raise / lower it';
 function selectTool(name) {
   tools.setTool(name);
   toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === name));
   $('size-wrap').style.display = name === 'stone' ? 'none' : '';
   $('add-stone').style.display = name === 'stone' ? '' : 'none';
   $('remove-stone').style.display = name === 'stone' && isTouch ? '' : 'none';
+  $('lift-up').style.display = $('lift-down').style.display = name === 'stone' && isTouch ? '' : 'none';
   $('tool-hint').textContent = TOOL_HINTS[name];
 }
 selectTool('rake');
@@ -327,6 +328,33 @@ $('remove-stone').addEventListener('click', () => {
     toast('Stone removed');
   } else toast('Move a stone first, then tap Remove');
 });
+
+// touch screens have no scroll wheel: hold a stone with one finger and press ▲ / ▼ with
+// another to raise or lower it (keeps going while pressed, like scrolling)
+for (const [id, dir] of [['lift-up', 1], ['lift-down', -1]]) {
+  const btn = $(id);
+  let pressing = false, last = 0;
+  const tick = (now) => {
+    if (!pressing) return;
+    stones.liftHeld(dir * 1.6 * Math.min(0.05, Math.max(0, now - last) / 1000));
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (!stones.held) { toast('Hold a stone with one finger, then press this with another'); return; }
+    stones.liftHeld(dir * 0.08); // a quick tap still nudges it
+    pressing = true;
+    last = performance.now();
+    btn.classList.add('pressed');
+    requestAnimationFrame(tick);
+    try { btn.setPointerCapture(e.pointerId); } catch { /* keeps working without it */ }
+  });
+  const stop = () => { pressing = false; btn.classList.remove('pressed'); };
+  btn.addEventListener('pointerup', stop);
+  btn.addEventListener('pointercancel', stop);
+  btn.addEventListener('lostpointercapture', stop);
+}
 
 $('add-stone').addEventListener('click', () => {
   if (!stones.addRandom()) toast(`The garden holds up to ${MAX_STONES} stones`);
