@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptSimplifier } from 'meshoptimizer';
 
 /**
  * "Photo" look: real photographed sky, scanned rocks and photo textures from
@@ -98,15 +99,31 @@ function findSun(hdr) {
   return { dir, color, haze };
 }
 
+/**
+ * Scanned rocks have ~100,000 triangles each: lovely up close, but far too many for
+ * weak graphics chips. On lower quality we keep only a share of them (detail 0..1),
+ * merging the smallest bumps away. The photo texture hides the difference.
+ */
+function simplifyRock(geo, detail) {
+  const pos = geo.attributes.position;
+  if (detail >= 1 || !geo.index || !MeshoptSimplifier.supported || !(pos.array instanceof Float32Array) || pos.itemSize !== 3) return geo;
+  const positions = pos.array;
+  const indices = new Uint32Array(geo.index.array);
+  const target = Math.max(3, Math.floor((indices.length * detail) / 3) * 3);
+  const [out] = MeshoptSimplifier.simplify(indices, positions, 3, target, 0.02, ['Prune']);
+  geo.setIndex(new THREE.BufferAttribute(out, 1));
+  return geo;
+}
+
 /** Load one scanned rock model; returns one entry per separate rock inside it. */
-function loadRocks(gltfLoader, id) {
+function loadRocks(gltfLoader, id, detail = 1) {
   return new Promise((resolve, reject) =>
     gltfLoader.load(`${BASE}/models/${id}/${id}.gltf`, (g) => {
       const rocks = [];
       g.scene.updateMatrixWorld(true);
       g.scene.traverse((o) => {
         if (!o.isMesh) return;
-        const geo = o.geometry.clone();
+        const geo = simplifyRock(o.geometry.clone(), detail);
         geo.applyMatrix4(o.matrixWorld);
         geo.computeBoundingBox();
         const c = geo.boundingBox.getCenter(new THREE.Vector3());
@@ -122,16 +139,17 @@ function loadRocks(gltfLoader, id) {
 }
 
 /** lightSky: use the small 1K sky (phones, low quality), falling back to the full one if it's missing. */
-export async function loadPhotoAssets(renderer, { lightSky = false } = {}) {
+export async function loadPhotoAssets(renderer, { lightSky = false, rockDetail = 1 } = {}) {
   if (LOOK !== 'photo') return null;
   try {
+    if (rockDetail < 1) await MeshoptSimplifier.ready;
     const aniso = renderer.capabilities.getMaxAnisotropy();
     const gltf = new GLTFLoader();
     const [sky, rockLists, sand, ground, deck, planks, bark, rockTile, mossTile, grass, terrain, roofTiles, thatch, plaster, darkWood] = await Promise.all([
       lightSky
         ? new HDRLoader().loadAsync(`${BASE}/sky_1k.hdr`).catch(() => new HDRLoader().loadAsync(`${BASE}/sky.hdr`))
         : new HDRLoader().loadAsync(`${BASE}/sky.hdr`),
-      Promise.all(['boulder_01', 'namaqualand_boulder_02', 'rock_moss_set_01', 'rock_moss_set_02'].map((id) => loadRocks(gltf, id))),
+      Promise.all(['boulder_01', 'namaqualand_boulder_02', 'rock_moss_set_01', 'rock_moss_set_02'].map((id) => loadRocks(gltf, id, rockDetail))),
       textureSet('sand_01', aniso),
       textureSet('forest_ground_04', aniso),
       textureSet('wood_floor_deck', aniso),

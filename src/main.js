@@ -125,8 +125,14 @@ composer.addPass(grade);
 
 // ---------- World ----------
 // phones and low quality load a smaller sky photo (the full 4K one is heavy on memory)
-const photo = await loadPhotoAssets(renderer, { lightSky: isTouch || quality.level === 'low' }); // null in the classic look
+const photo = await loadPhotoAssets(renderer, { lightSky: isTouch || !quality.settings.post, rockDetail: quality.settings.rocks }); // null in the classic look
 const env = buildEnvironment(scene, renderer, photo, quality.settings);
+
+/** Draws one frame: with the lens effects, or (lowest levels) straight to the screen. */
+function draw() {
+  if (quality.settings.post) composer.render();
+  else renderer.render(scene, camera);
+}
 
 /** Puts the current graphics level into effect (most of it instantly). */
 function applyQuality() {
@@ -136,7 +142,7 @@ function applyQuality() {
   renderer.setPixelRatio(pr);
   composer.setPixelRatio(pr);
   composer.setSize(window.innerWidth, window.innerHeight);
-  gtao.enabled = s.ao;
+  gtao.enabled = s.ao && s.post;
   bloom.enabled = s.bloom;
   env.setDetail(s);
 }
@@ -200,7 +206,11 @@ stones.changed = sand.changed = false;
 
 // Prepare the shaders for everything in the world now, while the welcome screen is up,
 // so nothing stutters the first time it comes into view (in parallel where the browser can)
+// (tone mapping differs between drawing to the screen and into the post-processing
+// buffer, so prepare the version that will actually be used)
+renderer.setRenderTarget(quality.settings.post ? composer.readBuffer : null);
 renderer.compileAsync(scene, camera).catch(() => {});
+renderer.setRenderTarget(null);
 
 const tools = new Tools({ camera, dom: renderer.domElement, scene, sand, stones, audio, dust });
 
@@ -393,7 +403,7 @@ $('photo').addEventListener('click', () => {
   const ui = tools.visuals;
   const vis = ui.map((o) => o.visible);
   ui.forEach((o) => (o.visible = false));
-  composer.render();
+  draw();
   const a = document.createElement('a');
   a.download = `zen-garden-${Date.now()}.png`;
   a.href = renderer.domElement.toDataURL('image/png');
@@ -541,7 +551,7 @@ renderer.setAnimationLoop((now) => {
     save();
   }
 
-  composer.render();
+  draw();
 });
 
 window.addEventListener('resize', () => {

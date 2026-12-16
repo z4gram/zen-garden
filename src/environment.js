@@ -1095,6 +1095,7 @@ transformed.z += w * bend * ${(0.03 * amount).toFixed(3)} * uWind;`
   function setDetail(s) {
     detail.moss.count = Math.floor(detail.mossFull * s.moss);
     detail.grass.count = Math.floor(detail.grassFull * s.grass);
+    world.setForest(s.forest, s.treeShadows);
     if (sun.shadow.mapSize.x !== s.shadow) {
       sun.shadow.mapSize.set(s.shadow, s.shadow);
       if (sun.shadow.map) {

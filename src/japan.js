@@ -823,12 +823,26 @@ export function buildJapan(scene, opts) {
       else spots[Math.floor(rng() * spots.length)][r < 95 ? 'near' : 'far'].push(m4.clone());
     }
   }
+  // Graphics quality can draw fewer trees (InstancedMesh.count) or drop their shadows,
+  // so the trees are put in a shuffled order: showing only the first part thins them evenly.
+  const forests = [];
+  let seed = 12345;
+  const shuffle = (a) => {
+    for (let i = a.length - 1; i > 0; i--) {
+      seed = (seed * 1103515245 + 12345) >>> 0;
+      const j = seed % (i + 1);
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
   const instance = (shape, matrices, shadows) => {
     if (!matrices.length) return;
+    shuffle(matrices);
     for (const child of shape.children) {
       const im = new THREE.InstancedMesh(child.geometry, child.material, matrices.length);
       matrices.forEach((mm, i) => im.setMatrixAt(i, mm));
       im.castShadow = shadows;
+      forests.push({ mesh: im, full: matrices.length, shadows });
       im.receiveShadow = true;
       im.userData = child.userData;
       im.frustumCulled = false;
@@ -846,6 +860,13 @@ export function buildJapan(scene, opts) {
   return {
     M,
     colliders: [house, wall],
+    /** Graphics quality: share of forest trees drawn (0..1), and whether the near ones cast shadows. */
+    setForest(amount, shadows) {
+      for (const f of forests) {
+        f.mesh.count = Math.max(1, Math.round(f.full * amount));
+        f.mesh.castShadow = f.shadows && shadows;
+      }
+    },
     /** night 0..1 (lamps and paper screens glow), light 0..1 (how bright the sky is) */
     setTime(night, light) {
       M.shoji.emissiveIntensity = 0.06 + night * 0.75;
