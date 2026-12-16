@@ -447,6 +447,7 @@ export class Stones {
       if (s.moving && sleeping) {
         s.moving = false;
         if (this.isResting(s)) {
+          this.sand.bed(t.x, t.z, s.r);
           this.sand.imprint(t.x, t.z, s.r);
           this.sinkIn(s);
         }

@@ -568,7 +568,21 @@ normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`
         if (spray > 0.985 - t * 0.04) v += 0.012 * strength; // flicked grains
       }
       this.setDetail(k, v);
-    });
+    }, true); // also under the landing stone itself (it already counts as resting)
+  }
+
+  /**
+   * Sand under a stone that has come to rest: its weight presses the raked
+   * pattern flat, so no groove ridges poke up through the stone.
+   */
+  bed(cx, cz, r) {
+    const reach = r * 1.1;
+    this.each(cx, cz, reach, (k, ox, oz, wx, wz) => {
+      const d = Math.hypot(ox, oz);
+      if (d > reach) return;
+      const f = d < r * 0.85 ? 1 : 1 - (d - r * 0.85) / (reach - r * 0.85);
+      this.setDetail(k, this.detail[k] + (-0.014 + rough(wx, wz) * 0.002 - this.detail[k]) * f);
+    }, true);
   }
 
   /** The dent a stone leaves behind when you pick it up. */
