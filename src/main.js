@@ -18,6 +18,23 @@ import { loadPhotoAssets } from './assets.js';
 import { DayNight, timeName } from './daynight.js';
 import { Quality } from './quality.js';
 
+// ---------- Loading bar ----------
+// The welcome screen shows a bar until everything is ready: photos and models downloaded,
+// the world built, shaders prepared and the first frames drawn. Only then can you enter.
+let loadShown = 0;
+function loadProgress(amount, text) {
+  loadShown = Math.max(loadShown, amount); // never jumps backwards
+  document.getElementById('load-fill').style.transform = `scaleX(${Math.max(0.03, loadShown)})`;
+  if (text) document.getElementById('load-text').textContent = text;
+}
+// every texture, sky and model loader reports here (the total grows as models find their textures)
+THREE.DefaultLoadingManager.onProgress = (url, done, total) =>
+  loadProgress(0.05 + 0.7 * (done / Math.max(total, 1)), 'Loading sky, stones and textures…');
+const loadFailed = () => loadProgress(loadShown, 'Something went wrong while loading. Try reloading the page.');
+window.addEventListener('error', loadFailed, { once: true });
+window.addEventListener('unhandledrejection', loadFailed, { once: true });
+loadProgress(0.05, 'Loading sky, stones and textures…');
+
 const quality = new Quality(); // graphics level: Auto (default), High, Medium or Low
 
 // ---------- Renderer ----------
@@ -126,6 +143,8 @@ composer.addPass(grade);
 // ---------- World ----------
 // phones and low quality load a smaller sky photo (the full 4K one is heavy on memory)
 const photo = await loadPhotoAssets(renderer, { lightSky: isTouch || !quality.settings.post, rockDetail: quality.settings.rocks }); // null in the classic look
+loadProgress(0.78, 'Growing the countryside…');
+await nextPaint(); // let the bar show the new step before the heavy building work
 const env = buildEnvironment(scene, renderer, photo, quality.settings);
 
 /** Draws one frame: with the lens effects, or (lowest levels) straight to the screen. */
@@ -208,9 +227,14 @@ stones.changed = sand.changed = false;
 // so nothing stutters the first time it comes into view (in parallel where the browser can)
 // (tone mapping differs between drawing to the screen and into the post-processing
 // buffer, so prepare the version that will actually be used)
+loadProgress(0.86, 'Preparing the graphics…');
+await nextPaint();
 renderer.setRenderTarget(quality.settings.post ? composer.readBuffer : null);
-renderer.compileAsync(scene, camera).catch(() => {});
+const shadersReady = renderer.compileAsync(scene, camera).catch(() => {});
 renderer.setRenderTarget(null);
+// wait for the shaders, but never longer than 20 s (some browsers can't tell when they're done)
+await Promise.race([shadersReady, new Promise((r) => setTimeout(r, 20000))]);
+loadProgress(0.95, 'Almost ready…');
 
 const tools = new Tools({ camera, dom: renderer.domElement, scene, sand, stones, audio, dust });
 
@@ -413,6 +437,22 @@ $('photo').addEventListener('click', () => {
 });
 
 document.body.classList.add('intro-open');
+
+/** Waits until the browser has had a chance to show the latest loading-bar change. */
+function nextPaint() {
+  return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+}
+
+/** Everything is loaded and drawn: swap the loading bar for the Enter button. */
+function gardenReady() {
+  loadProgress(1, 'Ready');
+  setTimeout(() => {
+    $('loading').classList.add('done');
+    $('enter').disabled = false;
+    $('enter').classList.remove('waiting');
+  }, 400);
+}
+
 $('enter').addEventListener('click', () => {
   audio.start();
   $('intro').classList.add('hidden');
@@ -524,6 +564,7 @@ window.addEventListener('keydown', (e) => {
 // At most about 60 frames a second: smooth, but it doesn't make the graphics card
 // work flat out on fast screens (120/144 Hz), which keeps computers cool and quiet.
 let lastFrame = 0;
+let framesDrawn = 0;
 renderer.setAnimationLoop((now) => {
   if (now - lastFrame < 1000 / 60 - 3) return;
   quality.watch((now - lastFrame) / 1000);
@@ -552,6 +593,8 @@ renderer.setAnimationLoop((now) => {
   }
 
   draw();
+  // the first few frames are the slowest (shadows, lights settle): open the gate after them
+  if (++framesDrawn === 4) gardenReady();
 });
 
 window.addEventListener('resize', () => {

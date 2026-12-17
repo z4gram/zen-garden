@@ -8,7 +8,7 @@
     <title>Zen Garden</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
+  <body class="intro-open">
     <div id="app"></div>
 
     <!-- line icons, drawn once and reused -->
@@ -147,7 +147,13 @@
       <div class="seal big">静</div>
       <h1>Zen Garden</h1>
       <p>Rake the sand. Arrange the stones. Breathe.</p>
-      <button id="enter">Enter the garden</button>
+      <div id="gate">
+        <div id="loading">
+          <div class="bar"><div id="load-fill"></div></div>
+          <span id="load-text">Loading the garden…</span>
+        </div>
+        <button id="enter" class="waiting" disabled>Enter the garden</button>
+      </div>
       <p class="small">Best with sound on · your garden saves itself</p>
     </div>
 

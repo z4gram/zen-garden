@@ -264,6 +264,19 @@ body.intro-open .ui { opacity: 0; pointer-events: none; }
   box-shadow: 0 0 44px rgba(255, 200, 140, 0.3); transition: transform 0.25s, box-shadow 0.25s;
 }
 #enter:hover { transform: scale(1.04); box-shadow: 0 0 60px rgba(255, 200, 140, 0.45); }
+/* loading bar: shown until the whole world is ready, then the Enter button takes its place */
+#gate { display: grid; place-items: center; }
+#gate > * { grid-area: 1 / 1; }
+#loading { display: flex; flex-direction: column; align-items: center; gap: 12px; transition: opacity 0.6s ease; }
+#loading .bar { width: 220px; height: 3px; border-radius: 3px; background: rgba(250, 240, 225, 0.16); overflow: hidden; }
+#load-fill {
+  width: 100%; height: 100%; background: var(--paper); transform-origin: left; transform: scaleX(0.03);
+  box-shadow: 0 0 12px rgba(255, 200, 140, 0.6); transition: transform 0.4s ease;
+}
+#load-text { font-family: var(--sans); font-size: 12.5px; letter-spacing: 0.5px; color: var(--paper-faint); }
+#loading.done { opacity: 0; pointer-events: none; }
+#enter.waiting { opacity: 0; pointer-events: none; }
+#enter { transition: transform 0.25s, box-shadow 0.25s, opacity 0.8s ease; }
 
 /* small screens (phones): tools shrink, the clock shows only its icon, panels fill the width */
 @media (max-width: 720px) {
