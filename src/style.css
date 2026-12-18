@@ -160,7 +160,7 @@ body.intro-open .ui { opacity: 0; pointer-events: none; }
 /* ---------- bottom: the tools ---------- */
 #dock {
   position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: 9px; max-width: calc(100vw - 24px);
+  display: flex; flex-direction: column; align-items: center; gap: 9px; width: max-content; max-width: calc(100vw - 24px);
 }
 #context {
   display: flex; align-items: center; gap: 14px; min-height: 36px; padding: 5px 8px 5px 18px; border-radius: 999px;
@@ -193,6 +193,13 @@ body.intro-open .ui { opacity: 0; pointer-events: none; }
   padding: 6px 14px; border-radius: 999px; cursor: pointer; font-size: 13px;
   background: transparent; color: var(--paper); border: 1px solid rgba(241, 232, 216, 0.3);
 }
+#undo {
+  display: flex; align-items: center; gap: 6px; padding: 6px 14px 6px 10px; border-radius: 999px; cursor: pointer; font-size: 13px;
+  background: transparent; color: var(--paper); border: 1px solid rgba(241, 232, 216, 0.3); transition: background 0.15s, opacity 0.2s;
+}
+#undo .icon { width: 16px; height: 16px; stroke-width: 2; }
+#undo:hover:enabled { background: rgba(241, 232, 216, 0.12); }
+#undo:disabled { opacity: 0.35; cursor: default; }
 
 #toolbar {
   display: flex; gap: 4px; padding: 6px; border-radius: 20px;
@@ -286,6 +293,10 @@ body.intro-open .ui { opacity: 0; pointer-events: none; }
   #toolbar .key { display: none; }
   #context { flex-wrap: wrap; justify-content: center; border-radius: 16px; padding: 6px 10px; gap: 6px 10px; max-width: 100%; }
   #tool-hint { font-size: 12.5px; text-align: center; }
+  #add-stone { white-space: nowrap; padding: 6px 12px 6px 8px; }
+  #context-extra .lift { flex: none; }
+  #undo.compact { padding: 8px 10px; }
+  #undo.compact span { display: none; }
   #size-wrap { border-left: none; padding: 0; }
   #clock-name, #clock-time, #brand .name { display: none; }
   #corner { gap: 6px; right: calc(10px + env(safe-area-inset-right)); }

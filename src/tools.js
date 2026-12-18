@@ -8,8 +8,9 @@ const angleLerp = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) 
 
 /** Mouse input and the garden tools: rake, ripples, level, pile, dig, stones. */
 export class Tools {
-  constructor({ camera, dom, scene, sand, stones, audio, dust }) {
-    Object.assign(this, { camera, dom, scene, sand, stones, audio, dust });
+  constructor({ camera, dom, scene, sand, stones, audio, dust, undo }) {
+    Object.assign(this, { camera, dom, scene, sand, stones, audio, dust, undo });
+    this.remembered = true; // has this press already saved its undo copy?
     this.tool = 'rake';
     this.size = 1.1; // rake width / brush size
     this.down = false;
@@ -115,11 +116,36 @@ export class Tools {
       if (e.code === 'KeyX' || e.code === 'Delete') {
         const s = this.stones.held || this.hoveredStone();
         if (s) {
-          this.stones.remove(s);
+          this.removeStone(s);
           this.down = false;
         }
       }
     });
+  }
+
+  /**
+   * Call right before a press first changes the garden: saves one undo copy per press.
+   * (Not at the press itself, so a tap that changes nothing doesn't use up the undo.)
+   */
+  beforeChange(label) {
+    if (this.remembered) return;
+    this.remembered = true;
+    this.undo.remember(label, this.ripples);
+  }
+
+  removeStone(s) {
+    // a held stone already has an undo copy from when it was picked up
+    if (s !== this.stones.held) this.undo.remember('Stone back', this.ripples);
+    this.stones.remove(s);
+  }
+
+  /** Take back the last stroke or stone move. Returns what was undone (or null). */
+  undoLast() {
+    if (this.down || this.stones.held) return null;
+    const snap = this.undo.restore();
+    if (!snap) return null;
+    this.ripples = snap.ripples; // rings that were still being drawn back then carry on
+    return snap.label;
   }
 
   /** Everything drawn for the tools (hidden when taking a photo). */
@@ -187,18 +213,22 @@ export class Tools {
     this.hasPoint = this.pick();
     this.onSand = this.hasPoint && Math.abs(this.point.x) < HW && Math.abs(this.point.z) < HD;
     if (!this.hasPoint) return;
+    this.remembered = false;
     if (this.tool === 'stone') {
       const s = this.hoveredStone();
       if (s) {
+        this.beforeChange('Stone back');
         this.stones.grab(s);
         this.lastStone = s; // for the Remove button on touch screens
       }
     } else if (this.tool === 'rake' && this.onSand) {
       this.raking = true;
+      this.startAtPoint(this.head, this.heading);
       this.sand.beginStroke();
     } else if (this.tool === 'level' && this.onSand) {
       const b = this.board;
       b.active = true;
+      this.startAtPoint(b.head, b.heading);
       b.level = this.sand.heightAt(b.head.x, b.head.z);
     } else if (this.tool === 'ripple' && this.onSand) {
       // Snap ripples to a stone if you click next to one
@@ -210,10 +240,19 @@ export class Tools {
         }
       }
       const reach = Math.max(1, this.size * 1.4);
+      this.beforeChange('Stroke undone');
       this.ripples.push({ cx, cz, r0, r: r0, max: r0 + reach, angle: 0 });
     } else if (this.tool === 'dig') {
       this.digPhase = 0;
     }
+  }
+
+  /**
+   * Put a pulled tool right behind where the press began. A finger has no hover, so the
+   * tool is still where it was last used: without this, a tap drags a line all the way over.
+   */
+  startAtPoint(head, heading) {
+    head.set(this.point.x - Math.sin(heading) * RAKE_LEAD, 0, this.point.z - Math.cos(heading) * RAKE_LEAD);
   }
 
   // ---------- Rake ----------
@@ -231,6 +270,7 @@ export class Tools {
         const nh = Math.atan2(vx, vz);
         const move = Math.hypot(nx - this.head.x, nz - this.head.z);
         const turn = Math.abs(Math.atan2(Math.sin(nh - this.heading), Math.cos(nh - this.heading)));
+        this.beforeChange('Stroke undone');
         const steps = Math.max(1, Math.ceil(Math.max(move / 0.04, turn / 0.05)));
         let ax = this.head.x, az = this.head.z, ah = this.heading;
         for (let k = 1; k <= steps; k++) {
@@ -277,6 +317,7 @@ export class Tools {
         const move = Math.hypot(nx - b.head.x, nz - b.head.z);
         // turn gradually with distance travelled (no sudden snaps)
         nh = angleLerp(b.heading, nh, Math.min(1, move * 3));
+        this.beforeChange('Stroke undone');
         const steps = Math.max(1, Math.ceil(move / 0.025));
         let ax = b.head.x, az = b.head.z, ah = b.heading;
         for (let k = 1; k <= steps; k++) {
@@ -354,6 +395,7 @@ export class Tools {
     const flow = Math.max(0, (this.bucketTilt - 1.1) / 0.85); // 0..1 once tipped over enough
     if (pouring && flow > 0) {
       const r = this.brushRadius();
+      this.beforeChange('Sand back');
       this.sand.pile(p.x, p.z, r, 0.45 * dt * flow);
       this.sand.slump(p.x, p.z, r * 1.6);
       this.dust.pour(p.x, p.y + hover, p.z, Math.ceil(dt * 260 * flow), 0.06 + r * 0.04);
@@ -379,6 +421,7 @@ export class Tools {
         const t = ph / 0.3;
         y = 0.25 - t * 0.33;
         tilt = 0.35 + t * 0.25;
+        this.beforeChange('Sand back');
         this.sand.dig(p.x, p.z, this.brushRadius(), (0.6 * dt) / 0.3);
         this.sand.slump(p.x, p.z, this.brushRadius() * 1.6);
         this.flung = false;

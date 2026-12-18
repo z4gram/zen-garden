@@ -596,6 +596,42 @@ export class Stones {
     this.sand.blockers = this.footprints();
   }
 
+  /** Where every stone is right now, for undo. */
+  snapshot() {
+    const saved = this.serialize();
+    return this.list.map((stone, i) => ({
+      stone, data: saved[i], moving: stone.moving, pressedAt: stone.pressedAt,
+    }));
+  }
+
+  /** Put the stones back as they were in a snapshot: moved, added and removed ones alike. */
+  restore(snap) {
+    const keep = new Set(snap.map((e) => e.stone));
+    [...this.list].forEach((s) => { if (!keep.has(s)) this.remove(s); });
+    const placed = snap.map((e) => (this.list.includes(e.stone) ? e.stone : this.add(e.data)));
+    const putBack = () => placed.forEach((s, i) => {
+      const { data, moving, pressedAt } = snap[i];
+      const [x, y, z] = data.p, [qx, qy, qz, qw] = data.q;
+      s.body.setTranslation({ x, y, z }, true);
+      s.body.setRotation({ x: qx, y: qy, z: qz, w: qw }, true);
+      s.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      s.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      Object.assign(s, { moving, pressedAt });
+      this.sync(s);
+    });
+    putBack();
+    this.rebuildGround(); // at once, so no stone falls onto the old ground
+    // A stone that was just re-created gets a little shove in its first physics step.
+    // Take that step now, silently, and put everything back in place again after it.
+    this.world.step(this.events);
+    this.events.drainContactForceEvents(() => {});
+    putBack();
+    // resting stones stay asleep: waking them would let them shift and mark the sand again
+    placed.forEach((s) => { if (!s.moving) s.body.sleep(); });
+    this.list = placed; // same order as before
+    this.changed = true;
+  }
+
   serialize() {
     return this.list.map((s) => {
       const t = s.body.translation(), r = s.body.rotation();

@@ -30,6 +30,7 @@
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
         <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" /></symbol>
         <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 4.5L3.5 9 8 13.5" /><path d="M3.5 9H14a6 6 0 0 1 0 12H8.5" /></symbol>
         <symbol id="i-lines" viewBox="0 0 24 24"><path d="M3 7.5h18M3 12h18M3 16.5h18" /></symbol>
       </defs>
     </svg>
@@ -102,6 +103,8 @@
         <div class="only-mouse"><span class="kk"><span class="k">Scroll</span></span>Raise or lower a held stone</div>
         <div class="only-mouse"><span class="kk"><span class="k">Q</span><span class="k">E</span></span>Turn a held stone</div>
         <div class="only-mouse"><span class="kk"><span class="k">X</span></span>Remove a held stone</div>
+        <div class="only-mouse"><span class="kk"><span class="k">Ctrl</span><span class="k">Z</span></span>Undo the last stroke or stone move</div>
+        <div class="only-touch"><span class="kk"><span class="k">Undo</span></span>Takes back the last stroke or stone move</div>
         <div class="only-mouse"><span class="kk"><span class="k">P</span></span>Performance info</div>
         <div class="only-mouse"><span class="kk"><span class="k">H</span></span>Show or hide this card</div>
       </div>
@@ -118,6 +121,7 @@
           <button id="lift-up" class="lift" aria-label="Raise the held stone"><svg class="icon"><use href="#i-up" /></svg></button>
           <button id="lift-down" class="lift" aria-label="Lower the held stone"><svg class="icon"><use href="#i-down" /></svg></button>
           <button id="remove-stone" class="ghost">Remove</button>
+          <button id="undo" disabled aria-label="Undo the last stroke or stone move"><svg class="icon"><use href="#i-undo" /></svg><span>Undo</span></button>
         </span>
       </div>
       <div id="toolbar">

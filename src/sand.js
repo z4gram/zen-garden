@@ -636,6 +636,15 @@ normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`
     this.touch(0, RES_X - 1, 0, RES_Z - 1);
   }
 
+  /** Put back an earlier copy of the sand (undo). */
+  restore(base, detail) {
+    this.endStroke();
+    this.base.set(base);
+    this.detail.set(detail);
+    this.baseVersion++;
+    this.touch(0, RES_X - 1, 0, RES_Z - 1);
+  }
+
   /** Ground shape for the physics engine (rows along z, columns along x). */
   heightfield(nx, nz) {
     const out = new Float32Array((nx + 1) * (nz + 1));

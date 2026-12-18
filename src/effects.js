@@ -60,6 +60,12 @@ export class Dust {
     }
   }
 
+  /** Remove everything that's in the air. */
+  clear() {
+    this.life.fill(0);
+    this.pos.fill(-10);
+  }
+
   update(dt) {
     const damp = Math.exp(-0.6 * dt);
     for (let i = 0; i < this.max; i++) {

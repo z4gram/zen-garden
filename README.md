@@ -15,6 +15,7 @@ and watch the day turn to night over the rice terraces. (now working on mobile)
 | Choose a tool | 1 – 6 |
 | Tool size | [ and ] |
 | Turn / remove a held stone | Q, E / X |
+| Undo the last stroke or stone move | Ctrl+Z or the Undo button |
 | All controls | H |
 
 Your garden saves itself in your browser.

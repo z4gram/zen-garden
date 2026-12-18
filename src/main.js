@@ -12,6 +12,7 @@ import { buildEnvironment } from './environment.js';
 import { GardenAudio } from './audio.js';
 import { Dust } from './effects.js';
 import { Tools } from './tools.js';
+import { Undo } from './undo.js';
 import { saveGarden, loadGarden, clearSave } from './save.js';
 import { MAX_STONES } from './config.js';
 import { loadPhotoAssets } from './assets.js';
@@ -236,7 +237,8 @@ renderer.setRenderTarget(null);
 await Promise.race([shadersReady, new Promise((r) => setTimeout(r, 20000))]);
 loadProgress(0.95, 'Almost ready…');
 
-const tools = new Tools({ camera, dom: renderer.domElement, scene, sand, stones, audio, dust });
+const undo = new Undo({ sand, stones, dust });
+const tools = new Tools({ camera, dom: renderer.domElement, scene, sand, stones, audio, dust, undo });
 
 // ---------- UI ----------
 const $ = (id) => document.getElementById(id);
@@ -275,6 +277,7 @@ function selectTool(name) {
   $('add-stone').style.display = name === 'stone' ? '' : 'none';
   $('remove-stone').style.display = name === 'stone' && isTouch ? '' : 'none';
   $('lift-up').style.display = $('lift-down').style.display = name === 'stone' && isTouch ? '' : 'none';
+  $('undo').classList.toggle('compact', name === 'stone' && isTouch); // that row is full on phones
   $('tool-hint').textContent = TOOL_HINTS[name];
 }
 selectTool('rake');
@@ -357,7 +360,7 @@ $('size').addEventListener('input', (e) => tools.setSize(parseFloat(e.target.val
 $('remove-stone').addEventListener('click', () => {
   const st = tools.lastStone;
   if (st && stones.list.includes(st)) {
-    stones.remove(st);
+    tools.removeStone(st);
     tools.lastStone = null;
     toast('Stone removed');
   } else toast('Move a stone first, then tap Remove');
@@ -391,12 +394,30 @@ for (const [id, dir] of [['lift-up', 1], ['lift-down', -1]]) {
 }
 
 $('add-stone').addEventListener('click', () => {
-  if (!stones.addRandom()) toast(`The garden holds up to ${MAX_STONES} stones`);
+  if (stones.list.length >= MAX_STONES) { toast(`The garden holds up to ${MAX_STONES} stones`); return; }
+  undo.remember('Stone taken away', tools.ripples);
+  stones.addRandom();
+});
+
+// Undo: one step back, with the button or Ctrl+Z
+undo.onChange = () => ($('undo').disabled = !undo.ready);
+function undoLast() {
+  const done = tools.undoLast();
+  if (done) toast(done);
+}
+$('undo').addEventListener('click', undoLast);
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.repeat) return;
+  if (!$('modal').classList.contains('hidden')) return;
+  e.preventDefault();
+  undoLast();
 });
 
 $('reset').addEventListener('click', async () => {
   togglePanel(null);
   if (await ask('Rake the whole garden fresh? Your patterns will be replaced (mounds and stones stay).', 'Rake it')) {
+    undo.remember('Old pattern back', tools.ripples);
+    tools.ripples = [];
     rerakeAll();
     audio.setRake(0.8);
     setTimeout(() => audio.setRake(0), 600);
@@ -407,6 +428,8 @@ $('reset').addEventListener('click', async () => {
 $('new-garden').addEventListener('click', async () => {
   togglePanel(null);
   if (await ask('Start a brand new garden? This removes your stones, mounds and patterns.', 'Start over')) {
+    undo.remember('Old garden back', tools.ripples);
+    tools.ripples = [];
     clearSave();
     stones.clear();
     sand.clearAll();
@@ -604,4 +627,4 @@ window.addEventListener('resize', () => {
 });
 
 // Handy for debugging in the browser console
-window.garden = { dust, quality, renderer, scene, camera, rig, controls, sand, stones, tools, audio, gtao, day, env, composer, bloom, grade };
+window.garden = { undo, dust, quality, renderer, scene, camera, rig, controls, sand, stones, tools, audio, gtao, day, env, composer, bloom, grade };
